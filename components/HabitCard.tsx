@@ -3,13 +3,15 @@ import React, { useState } from 'react';
 import {
   Check, SkipForward, X,
   Droplet, Pill, Nut, Utensils, Coffee, Sprout, Sun, Moon, Dumbbell, Zap,
-  Atom, Calculator, FlaskConical, BookOpen, Plus, RotateCcw, Edit2, Trash2
+  Atom, Calculator, FlaskConical, BookOpen, Plus, RotateCcw, Edit2, Trash2, Flame
 } from 'lucide-react';
-import { Habit, HabitStatus, DailyLog, Category } from '../types';
+import { Habit, HabitStatus, DailyLog, Category, CategoryKind } from '../types';
 import { CATEGORY_COLORS } from '../constants';
 
 interface HabitCardProps {
   habit: Habit;
+  kind?: CategoryKind;
+  streak?: number;
   status?: HabitStatus;
   logs?: DailyLog[];
   loggedValue?: number;
@@ -39,9 +41,10 @@ const getCategoryColor = (cat: string) => {
     return getCustomColor(cat);
 };
 
-const getHabitIcon = (title: string, category: string) => {
+const getHabitIcon = (title: string, category: string, kind: CategoryKind = 'simple') => {
   const t = title.toLowerCase();
   const c = category.toLowerCase();
+  if (kind === 'sleep') return <Moon className="text-violet-500" size={20} />;
 
   if (t.includes('shilajit')) return <Droplet className="text-indigo-600 dark:text-indigo-400" size={20} />;
   if (t.includes('garlic')) return <Sprout className="text-green-600 dark:text-green-400" size={20} />;
@@ -58,7 +61,7 @@ const getHabitIcon = (title: string, category: string) => {
   if (c.includes('supplements')) return <Pill className="text-emerald-500" size={20} />;
   if (c.includes('diet')) return <Utensils className="text-blue-500" size={20} />;
   if (c.includes('fitness')) return <Dumbbell className="text-cyan-500" size={20} />;
-  if (c.includes('education')) return <BookOpen className="text-pink-500" size={20} />;
+  if (c.includes('education') || kind === 'duration') return <BookOpen className="text-pink-500" size={20} />;
   if (c.includes('sleep')) return <Moon className="text-violet-500" size={20} />;
   
   return <Zap className="text-gray-400" size={20} />;
@@ -73,7 +76,7 @@ const formatDuration = (minutes: number) => {
     return `${mins} min`;
 };
 
-const HabitCard: React.FC<HabitCardProps> = ({ habit, status, loggedValue, logs = [], onAction, onUpdateLog, onDeleteLog }) => {
+const HabitCard: React.FC<HabitCardProps> = ({ habit, kind = 'simple' as CategoryKind, streak = 0, status, loggedValue, logs = [], onAction, onUpdateLog, onDeleteLog }) => {
   const [inputValue, setInputValue] = useState<string>('');
   const [sleepHrs, setSleepHrs] = useState<string>('');
   const [sleepMins, setSleepMins] = useState<string>('');
@@ -83,8 +86,8 @@ const HabitCard: React.FC<HabitCardProps> = ({ habit, status, loggedValue, logs 
 
   const isCompleted = status === HabitStatus.COMPLETED;
   const isSkipped = status === HabitStatus.SKIPPED;
-  const requiresValue = habit.category === Category.EDUCATION || habit.category === Category.SLEEP;
-  const isSleep = habit.category === Category.SLEEP;
+  const requiresValue = kind !== 'simple';
+  const isSleep = kind === 'sleep';
 
   const validateValue = (hrsStr: string, minsStr: string, isSleepType: boolean): number | null => {
       if (isSleepType) {
@@ -99,8 +102,8 @@ const HabitCard: React.FC<HabitCardProps> = ({ habit, status, loggedValue, logs 
           return total;
       } else {
           const val = parseInt(minsStr, 10);
-          if (isNaN(val) || val <= 0 || val > 60) {
-              alert("Enter valid minutes (1-60)"); return null;
+          if (isNaN(val) || val <= 0 || val > 600) {
+              alert("Enter valid minutes (1-600)"); return null;
           }
           return val;
       }
@@ -160,7 +163,7 @@ const HabitCard: React.FC<HabitCardProps> = ({ habit, status, loggedValue, logs 
                 <div className={`w-9 h-9 rounded-xl flex items-center justify-center border transition-colors
                     ${isCompleted ? 'bg-green-100 border-green-200 dark:bg-green-900/40 dark:border-green-800' : 'bg-gray-50 border-gray-100 dark:bg-gray-800 dark:border-gray-700'}
                 `}>
-                {getHabitIcon(habit.title, habit.category)}
+                {getHabitIcon(habit.title, habit.category, kind)}
                 </div>
                 <div className="text-right">
                     {isCompleted ? (
@@ -185,6 +188,11 @@ const HabitCard: React.FC<HabitCardProps> = ({ habit, status, loggedValue, logs 
                     {habit.category}
                 </span>
                 <h3 className="font-semibold text-sm leading-tight text-gray-900 dark:text-white">{habit.title}</h3>
+                {streak > 0 && (
+                    <span title={`${streak}-day streak`} className="inline-flex items-center gap-0.5 mt-1 text-[10px] font-bold text-orange-500">
+                        <Flame size={11} strokeWidth={2.5} /> {streak} day{streak === 1 ? '' : 's'}
+                    </span>
+                )}
             </div>
 
             <div className="mt-auto">

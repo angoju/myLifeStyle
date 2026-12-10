@@ -10,9 +10,10 @@ interface HabitEditorProps {
   onSave: (habit: Partial<Habit>) => void;
   onDelete?: (id: string) => void;
   onClose: () => void;
+  onCategoriesChanged?: () => void;
 }
 
-const HabitEditor: React.FC<HabitEditorProps> = ({ initialHabit, onSave, onDelete, onClose }) => {
+const HabitEditor: React.FC<HabitEditorProps> = ({ initialHabit, onSave, onDelete, onClose, onCategoriesChanged }) => {
   const [habit, setHabit] = useState<Partial<Habit>>({
     ...initialHabit,
     category: initialHabit.category || 'Morning Routine',
@@ -278,7 +279,7 @@ const HabitEditor: React.FC<HabitEditorProps> = ({ initialHabit, onSave, onDelet
     </div>
     
     {showCatManager && (
-        <CategoryManager onClose={() => { setShowCatManager(false); loadCategories(); }} />
+        <CategoryManager onClose={() => { setShowCatManager(false); loadCategories(); onCategoriesChanged?.(); }} />
     )}
     </>
   );

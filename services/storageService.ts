@@ -1,5 +1,5 @@
 
-import { DailyLog, Habit, User, Category, CategoryDef, SubItemDef } from '../types';
+import { DailyLog, Habit, User, Category, CategoryDef, CategoryKind, AppSettings, HabitStatus } from '../types';
 import { DEFAULT_SUB_ITEMS } from '../constants';
 
 const USERS_KEY = 'lc_users';
@@ -20,13 +20,14 @@ const safeSet = (key: string, value: string) => {
 };
 
 // --- Date Helpers ---
-export const getLocalDate = (): string => {
-  const d = new Date();
+export const toLocalDateString = (d: Date): string => {
   const year = d.getFullYear();
   const month = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
 };
+
+export const getLocalDate = (): string => toLocalDateString(new Date());
 
 // --- User Management ---
 export const getCurrentUserId = (): string | null => {
@@ -40,11 +41,11 @@ export const getUsers = (): User[] => {
 
 export const registerUser = (name: string, email: string, password?: string, authType: 'email' | 'google' | 'apple' = 'email'): User => {
   const users = getUsers();
-  if (users.find(u => u.email === email)) throw new Error("User already exists");
+  if (users.find(u => u.email.toLowerCase() === email.trim().toLowerCase())) throw new Error("User already exists");
 
   const newUser: User = {
     id: Math.random().toString(36).substr(2, 9),
-    name, email, password, authType, createdAt: Date.now()
+    name, email: email.trim(), password, authType, createdAt: Date.now()
   };
 
   users.push(newUser);
@@ -56,7 +57,7 @@ export const registerUser = (name: string, email: string, password?: string, aut
 
 export const authenticateUser = (email: string, password?: string): User => {
   const users = getUsers();
-  const user = users.find(u => u.email === email);
+  const user = users.find(u => u.email.toLowerCase() === email.trim().toLowerCase());
   if (!user) throw new Error("User not found");
   if (user.authType === 'email' && password && user.password !== password) throw new Error("Invalid password");
   return user;
@@ -162,22 +163,30 @@ export const getTodayLogs = (): DailyLog[] => {
   return getLogs().filter(l => l.date === today);
 };
 
-export const getSettings = () => {
+const DEFAULT_SETTINGS: AppSettings = { darkMode: false, notifications: true };
+
+export const getSettings = (): AppSettings => {
   try {
     const stored = safeGet(getUserKey('settings'));
-    return stored ? JSON.parse(stored) : { darkMode: false, notifications: true };
+    return stored ? { ...DEFAULT_SETTINGS, ...JSON.parse(stored) } : { ...DEFAULT_SETTINGS };
   } catch (e) {
-    return { darkMode: false, notifications: true };
+    return { ...DEFAULT_SETTINGS };
   }
 };
 
-export const saveSettings = (settings: any) => {
+export const saveSettings = (settings: AppSettings) => {
   try { safeSet(getUserKey('settings'), JSON.stringify(settings)); } catch (e) {}
 };
 
 // --- DYNAMIC CATEGORY MANAGEMENT SYSTEM ---
 
 const generateId = () => Math.random().toString(36).substr(2, 9);
+
+// Built-in categories that log a value instead of a plain Done tap.
+const DEFAULT_KINDS: Partial<Record<string, CategoryKind>> = {
+  [Category.EDUCATION]: 'duration',
+  [Category.SLEEP]: 'sleep',
+};
 
 export const initCategories = () => {
   try {
@@ -192,7 +201,8 @@ export const initCategories = () => {
           id: generateId(),
           name: catName,
           items: defaultItems.map(item => ({ id: generateId(), name: item })),
-          isDefault: true
+          isDefault: true,
+          kind: DEFAULT_KINDS[catName] || 'simple'
         };
       });
       safeSet(key, JSON.stringify(initialData));
@@ -209,8 +219,26 @@ export const getCategories = (): CategoryDef[] => {
         const recheck = safeGet(key);
         return recheck ? JSON.parse(recheck) : [];
     }
-    return JSON.parse(stored);
+    const cats = JSON.parse(stored) as CategoryDef[];
+    // Migration: categories saved before `kind` existed get it from their original built-in name.
+    let migrated = false;
+    cats.forEach(c => {
+        if (!c.kind) {
+            c.kind = DEFAULT_KINDS[c.name] || 'simple';
+            migrated = true;
+        }
+    });
+    if (migrated) safeSet(key, JSON.stringify(cats));
+    return cats;
   } catch (e) { return []; }
+};
+
+// How a habit in this category is logged. Looked up by the category's current name,
+// so renaming "Sleep" to "Rest" keeps sleep logging.
+export const getCategoryKind = (categoryName: string, cats: CategoryDef[] = getCategories()): CategoryKind => {
+    const cat = cats.find(c => c.name === categoryName);
+    if (cat?.kind) return cat.kind;
+    return DEFAULT_KINDS[categoryName] || 'simple';
 };
 
 const saveCategories = (cats: CategoryDef[]) => {
@@ -227,7 +255,8 @@ export const addCategory = (name: string) => {
     cats.push({
         id: generateId(),
         name,
-        items: []
+        items: [],
+        kind: 'simple'
     });
     saveCategories(cats);
 };
@@ -236,7 +265,10 @@ export const updateCategory = (id: string, newName: string) => {
     const cats = getCategories();
     const cat = cats.find(c => c.id === id);
     if (!cat) return;
-    
+    if (cats.some(c => c.id !== id && c.name.toLowerCase() === newName.toLowerCase())) {
+        throw new Error("Category already exists");
+    }
+
     const oldName = cat.name;
     cat.name = newName;
     saveCategories(cats);
@@ -341,4 +373,67 @@ export const deleteSubItem = (categoryId: string, itemId: string) => {
 export const getCategoryIdByName = (name: string): string | undefined => {
     const cats = getCategories();
     return cats.find(c => c.name === name)?.id;
+};
+
+
+// --- Streaks ---
+
+const MAX_STREAK_LOOKBACK_DAYS = 366;
+
+const daysAgo = (n: number): Date => {
+    const d = new Date();
+    d.setHours(12, 0, 0, 0); // midday avoids DST edge cases
+    d.setDate(d.getDate() - n);
+    return d;
+};
+
+// Consecutive scheduled days this habit was completed, counting back from today.
+// Skipped days and days it isn't scheduled don't break the streak; today doesn't
+// break it while it's still pending.
+export const getHabitStreak = (habit: Habit, logs: DailyLog[]): number => {
+    const byDate = new Map<string, DailyLog[]>();
+    logs.forEach(l => {
+        if (l.habitId !== habit.id) return;
+        const list = byDate.get(l.date) || [];
+        list.push(l);
+        byDate.set(l.date, list);
+    });
+
+    let streak = 0;
+    for (let i = 0; i < MAX_STREAK_LOOKBACK_DAYS; i++) {
+        const d = daysAgo(i);
+        if (habit.frequency && habit.frequency.length > 0 && !habit.frequency.includes(d.getDay())) continue;
+        const dayLogs = byDate.get(toLocalDateString(d)) || [];
+        if (dayLogs.some(l => l.status === HabitStatus.COMPLETED)) streak++;
+        else if (dayLogs.some(l => l.status === HabitStatus.SKIPPED)) continue;
+        else if (i === 0) continue;
+        else break;
+    }
+    return streak;
+};
+
+// Consecutive days with at least one completed habit. Today counts once something is done;
+// until then the streak carries on from yesterday.
+export const getOverallStreak = (logs: DailyLog[]): number => {
+    const doneDates = new Set(logs.filter(l => l.status === HabitStatus.COMPLETED).map(l => l.date));
+    let streak = 0;
+    for (let i = 0; i < MAX_STREAK_LOOKBACK_DAYS; i++) {
+        if (doneDates.has(toLocalDateString(daysAgo(i)))) streak++;
+        else if (i === 0) continue;
+        else break;
+    }
+    return streak;
+};
+
+export const getBestStreak = (logs: DailyLog[]): number => {
+    const dates = [...new Set(logs.filter(l => l.status === HabitStatus.COMPLETED).map(l => l.date))].sort();
+    let best = 0, run = 0, prev: Date | null = null;
+    for (const ds of dates) {
+        const [y, m, d] = ds.split('-').map(Number);
+        const cur = new Date(y, m - 1, d, 12);
+        run = prev && Math.round((cur.getTime() - prev.getTime()) / 86400000) === 1 ? run + 1 : 1;
+        best = Math.max(best, run);
+        prev = cur;
+    }
+    return best;
 };
