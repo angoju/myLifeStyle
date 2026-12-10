@@ -58,9 +58,18 @@ export interface SubItemDef {
   name: string;
 }
 
+// How habits in a category are logged: a plain Done tap, minutes per session, or a sleep duration.
+export type CategoryKind = 'simple' | 'duration' | 'sleep';
+
 export interface CategoryDef {
   id: string;
   name: string;
   items: SubItemDef[];
   isDefault?: boolean;
+  kind?: CategoryKind;
+}
+
+export interface AppSettings {
+  darkMode: boolean;
+  notifications: boolean;
 }

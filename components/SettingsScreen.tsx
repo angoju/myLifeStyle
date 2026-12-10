@@ -1,5 +1,6 @@
 
 import React, { useState } from 'react';
+import { getNotificationPermission } from '../services/reminderService';
 import { User, Habit } from '../types';
 import { Bell, Moon, LogOut, ChevronRight, Edit2, Plus, UserX, Layers } from 'lucide-react';
 import { deleteAccount } from '../services/storageService';
@@ -13,11 +14,19 @@ interface SettingsScreenProps {
   onToggleTheme: () => void;
   onLogout: () => void;
   onOpenEditor: (habit?: Habit) => void;
+  notificationsOn: boolean;
+  onToggleNotifications: () => void;
+  onTestReminder: () => void;
+  onCategoriesChanged: () => void;
 }
 
-const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, darkMode, onToggleTheme, onLogout, onOpenEditor }) => {
-  const [notificationsEnabled, setNotificationsEnabled] = useState(true);
+const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, darkMode, onToggleTheme, onLogout, onOpenEditor, notificationsOn, onToggleNotifications, onTestReminder, onCategoriesChanged }) => {
   const [showCatManager, setShowCatManager] = useState(false);
+  const permission = getNotificationPermission();
+  const permissionNote =
+    permission === 'unsupported' ? 'This browser has no system notifications; reminders show inside the app. On iPhone, add the app to your Home Screen.'
+    : permission === 'denied' ? 'Notifications are blocked in browser settings; reminders show inside the app.'
+    : 'Reminders fire at each habit\'s time while the app is open or in the background.';
 
   const handleDeleteAccount = () => {
     if (confirm("Are you sure? This action cannot be undone.")) {
@@ -67,7 +76,7 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, darkMode,
           </div>
         </div>
         <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-          {habits.map(h => (
+          {[...habits].sort((a, b) => a.time.localeCompare(b.time)).map(h => (
             <div key={h.id} onClick={() => onOpenEditor(h)} className="flex items-center justify-between p-3 bg-gray-50 dark:bg-slate-800 rounded-xl hover:bg-gray-100 dark:hover:bg-slate-700 transition-colors cursor-pointer">
               <div className="flex items-center gap-3">
                 <span className="text-xs font-bold text-gray-400 w-10">{h.time}</span>
@@ -87,10 +96,16 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, darkMode,
         <div className="p-4 flex items-center justify-between border-b border-gray-100 dark:border-gray-800">
           <div className="flex items-center gap-3">
             <div className="p-2 bg-indigo-100 dark:bg-indigo-900/30 text-indigo-600 rounded-lg"><Bell size={20} /></div>
-            <span className="font-medium dark:text-gray-200">Notifications</span>
+            <div className="flex flex-col">
+              <span className="font-medium dark:text-gray-200">Reminders</span>
+              <span className="text-[11px] text-gray-400 leading-snug max-w-[220px]">{permissionNote}</span>
+              {notificationsOn && (
+                <button onClick={onTestReminder} className="text-xs font-bold text-primary text-left mt-1">Send a test reminder</button>
+              )}
+            </div>
           </div>
           <label className="relative inline-flex items-center cursor-pointer">
-            <input type="checkbox" checked={notificationsEnabled} onChange={() => setNotificationsEnabled(!notificationsEnabled)} className="sr-only peer" />
+            <input type="checkbox" checked={notificationsOn} onChange={onToggleNotifications} className="sr-only peer" />
             <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-success"></div>
           </label>
         </div>
@@ -117,7 +132,7 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, darkMode,
         </button>
       </div>
 
-      {showCatManager && <CategoryManager onClose={() => setShowCatManager(false)} />}
+      {showCatManager && <CategoryManager onClose={() => { setShowCatManager(false); onCategoriesChanged(); }} />}
     </div>
   );
 };

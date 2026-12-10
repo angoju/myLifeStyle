@@ -51,7 +51,12 @@ const CategoryManager: React.FC<CategoryManagerProps> = ({ onClose }) => {
 
   const handleUpdateCategory = (id: string) => {
     if (!editValue.trim()) return;
-    updateCategory(id, editValue.trim());
+    try {
+        updateCategory(id, editValue.trim());
+    } catch (e: any) {
+        alert(e.message);
+        return;
+    }
     setEditingId(null);
     loadData();
   };
@@ -135,7 +140,7 @@ const CategoryManager: React.FC<CategoryManagerProps> = ({ onClose }) => {
                             ) : (
                                 <>
                                     <span className="font-medium text-gray-700 dark:text-gray-200 flex-1">{cat.name}</span>
-                                    <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                                    <div className="flex items-center gap-1 opacity-100 [@media(hover:hover)]:sm:opacity-0 [@media(hover:hover)]:sm:group-hover:opacity-100 transition-opacity">
                                         <button onClick={() => setSelectedCategory(cat)} className="p-2 text-primary hover:bg-blue-50 rounded-lg" title="View Items"><List size={16}/></button>
                                         <button onClick={() => startEdit(cat.id, cat.name)} className="p-2 text-gray-400 hover:text-blue-500 hover:bg-blue-50 rounded-lg"><Edit2 size={16}/></button>
                                         <button onClick={() => handleDeleteCategory(cat.id)} className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg"><Trash2 size={16}/></button>

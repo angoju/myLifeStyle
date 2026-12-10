@@ -1,8 +1,9 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { BarChart2, Home, Settings, Calendar, Bell, Plus, X } from 'lucide-react';
-import { Habit, DailyLog, HabitStatus, QuoteResponse, User } from './types';
-import { getHabits, saveHabits, getTodayLogs, saveLog, deleteLog, updateLogValue, getSettings, saveSettings, getCurrentUserId, getUsers, logoutUser, getLocalDate, initCategories } from './services/storageService';
+import { Habit, DailyLog, HabitStatus, QuoteResponse, User, CategoryDef } from './types';
+import { getHabits, saveHabits, getTodayLogs, getLogs, saveLog, deleteLog, updateLogValue, getSettings, saveSettings, getCurrentUserId, getUsers, logoutUser, getLocalDate, initCategories, getCategories, getCategoryKind, getHabitStreak } from './services/storageService';
+import { scheduleReminders, clearReminders, showSystemNotification, requestNotificationPermission, registerServiceWorker, msUntilMidnight } from './services/reminderService';
 import { fetchMotivationalQuote } from './services/geminiService';
 import { formatFrequency } from './constants';
 import HabitCard from './components/HabitCard';
@@ -21,6 +22,11 @@ export default function App() {
   const [logs, setLogs] = useState<DailyLog[]>([]);
   const [darkMode, setDarkMode] = useState(false);
   const [quote, setQuote] = useState<QuoteResponse | null>(null);
+  const [categories, setCategories] = useState<CategoryDef[]>([]);
+  const [allLogs, setAllLogs] = useState<DailyLog[]>([]);
+  const [notificationsOn, setNotificationsOn] = useState(true);
+  const [today, setToday] = useState(getLocalDate());
+  const [reminderBanner, setReminderBanner] = useState<Habit | null>(null);
   
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [editingHabit, setEditingHabit] = useState<Partial<Habit>>({});
@@ -42,7 +48,21 @@ export default function App() {
   };
 
   useEffect(() => {
+    registerServiceWorker();
     checkAuth();
+  }, []);
+
+  // Re-reads logs from storage; also keeps the full log list used for streaks in sync.
+  const refreshLogs = useCallback(() => {
+    setLogs(getTodayLogs());
+    setAllLogs(getLogs());
+  }, []);
+
+  // Re-reads habits and categories from storage. Called after the category manager closes,
+  // because renames and deletions there change habits directly in storage.
+  const refreshHabits = useCallback(() => {
+    setHabits(getHabits());
+    setCategories(getCategories());
   }, []);
 
   const loadUserData = async () => {
@@ -51,17 +71,43 @@ export default function App() {
 
     const settings = getSettings();
     setDarkMode(settings.darkMode);
+    setNotificationsOn(settings.notifications);
     setHabits(getHabits());
+    setCategories(getCategories());
     setLogs(getTodayLogs());
+    setAllLogs(getLogs());
 
     const hour = new Date().getHours();
     const context = hour < 12 ? 'morning' : 'evening';
     if (!quote) fetchMotivationalQuote(context).then(setQuote);
-    
-    if (Notification.permission === 'default' && settings.notifications) {
-        Notification.requestPermission();
-    }
   };
+
+  // Roll over to the new day at midnight if the app is left open.
+  useEffect(() => {
+    if (!currentUser) return;
+    const t = window.setTimeout(() => {
+      setToday(getLocalDate());
+      refreshLogs();
+    }, msUntilMidnight());
+    return () => window.clearTimeout(t);
+  }, [currentUser, today, refreshLogs]);
+
+  // Schedule today's reminders whenever habits, today's logs or the setting change.
+  useEffect(() => {
+    if (!currentUser || !notificationsOn) {
+      clearReminders();
+      return;
+    }
+    scheduleReminders(habits, logs, async (habit) => {
+      const shown = await showSystemNotification(
+        `Time for ${habit.title}`,
+        habit.description ? `${habit.time} · ${habit.description}` : `Scheduled at ${habit.time}`,
+        `habit-${habit.id}`
+      );
+      if (!shown || document.visibilityState === 'visible') setReminderBanner(habit);
+    });
+    return () => clearReminders();
+  }, [currentUser, habits, logs, notificationsOn, today]);
 
   useEffect(() => {
     if (darkMode) document.documentElement.classList.add('dark');
@@ -74,6 +120,9 @@ export default function App() {
     setHabits([]);
     setLogs([]);
     setQuote(null);
+    setAllLogs([]);
+    setReminderBanner(null);
+    clearReminders();
     setActiveTab('home');
   };
 
@@ -88,23 +137,24 @@ export default function App() {
       if (value !== undefined) newLog.id = generateId();
       saveLog(newLog);
     }
-    setLogs(getTodayLogs());
+    refreshLogs();
   };
 
   const handleUpdateLog = (logId: string, newValue: number) => {
       updateLogValue(logId, newValue);
-      setLogs(getTodayLogs());
+      refreshLogs();
   };
 
   const handleDeleteLog = (habitId: string, logId: string) => {
       const date = getLocalDate();
       deleteLog(habitId, date, logId);
-      setLogs(getTodayLogs());
+      refreshLogs();
   };
 
   const saveHabit = (habitData: Partial<Habit>) => {
     if (!habitData.title || !habitData.time) return;
-    const newHabits = [...habits];
+    // Start from storage, not state: the category manager may have changed habits since the last render.
+    const newHabits = getHabits();
     const finalFreq = habitData.frequency || [];
 
     if (habitData.id) {
@@ -123,6 +173,7 @@ export default function App() {
     }
     setHabits(newHabits);
     saveHabits(newHabits);
+    setCategories(getCategories());
     setIsEditorOpen(false);
     setEditingHabit({});
 
@@ -134,10 +185,26 @@ export default function App() {
   };
 
   const deleteHabit = (id: string) => {
-    const newHabits = habits.filter(h => h.id !== id);
+    const target = habits.find(h => h.id === id);
+    if (!confirm(`Delete "${target?.title || 'this habit'}"? Its history stays, but the habit is removed.`)) return;
+    const newHabits = getHabits().filter(h => h.id !== id);
     setHabits(newHabits);
     saveHabits(newHabits);
     setIsEditorOpen(false);
+  };
+
+  const toggleNotifications = async () => {
+    const next = !notificationsOn;
+    if (next) await requestNotificationPermission();
+    setNotificationsOn(next);
+    saveSettings({ ...getSettings(), notifications: next });
+  };
+
+  const sendTestReminder = async () => {
+    await requestNotificationPermission();
+    const sample = habits[0] || ({ id: 'test', title: 'your next habit', time: '', frequency: [], enabled: true, category: '' } as Habit);
+    const shown = await showSystemNotification('Reminders are working', `You'll get a reminder like this for ${sample.title}.`, 'test-reminder');
+    if (!shown) setReminderBanner(sample);
   };
 
   const toggleTheme = () => {
@@ -149,6 +216,7 @@ export default function App() {
   const getDailyHabits = () => {
     const todayIndex = new Date().getDay();
     return habits
+      .filter(h => h.enabled !== false)
       .filter(h => !h.frequency || h.frequency.includes(todayIndex))
       .sort((a, b) => a.time.localeCompare(b.time));
   };
@@ -211,7 +279,7 @@ export default function App() {
                         const totalValue = habitLogs.reduce((sum, l) => sum + (l.value || 0), 0);
                         const currentStatus = habitLogs.length > 0 ? HabitStatus.COMPLETED : logs.find(l => l.habitId === habit.id)?.status;
                         return (
-                            <HabitCard key={habit.id} habit={habit} status={currentStatus} logs={habitLogs} loggedValue={totalValue} onAction={handleHabitAction} onUpdateLog={handleUpdateLog} onDeleteLog={handleDeleteLog} />
+                            <HabitCard key={habit.id} habit={habit} kind={getCategoryKind(habit.category, categories)} streak={getHabitStreak(habit, allLogs)} status={currentStatus} logs={habitLogs} loggedValue={totalValue} onAction={handleHabitAction} onUpdateLog={handleUpdateLog} onDeleteLog={handleDeleteLog} />
                         );
                         })}
                     </div>
@@ -226,11 +294,13 @@ export default function App() {
               )}
            </div>
         )}
-        {activeTab === 'dashboard' && <Dashboard habits={habits} />}
+        {activeTab === 'dashboard' && <Dashboard habits={habits} categories={categories} />}
         {activeTab === 'history' && <HistoryScreen habits={habits} />}
         {activeTab === 'settings' && (
             <SettingsScreen 
                 user={currentUser} habits={habits} darkMode={darkMode} onToggleTheme={toggleTheme} onLogout={handleLogout}
+                notificationsOn={notificationsOn} onToggleNotifications={toggleNotifications} onTestReminder={sendTestReminder}
+                onCategoriesChanged={refreshHabits}
                 onOpenEditor={(habit) => { setEditingHabit(habit || {}); setIsEditorOpen(true); }}
             />
         )}
@@ -250,7 +320,19 @@ export default function App() {
         </div>
       </nav>
 
-      {isEditorOpen && <HabitEditor initialHabit={editingHabit} onSave={saveHabit} onDelete={deleteHabit} onClose={() => setIsEditorOpen(false)} />}
+      {isEditorOpen && <HabitEditor initialHabit={editingHabit} onSave={saveHabit} onDelete={deleteHabit} onClose={() => setIsEditorOpen(false)} onCategoriesChanged={refreshHabits} />}
+
+      {reminderBanner && (
+        <div className="fixed top-4 left-4 right-4 z-[70] max-w-md mx-auto bg-white dark:bg-card border border-primary/30 rounded-2xl shadow-2xl p-4 flex items-center gap-3 animate-in slide-in-from-top-4">
+          <div className="p-2 bg-primary/10 text-primary rounded-xl"><Bell size={18} /></div>
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-bold text-gray-900 dark:text-white truncate">Time for {reminderBanner.title}</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400 truncate">{reminderBanner.description || (reminderBanner.time ? `Scheduled at ${reminderBanner.time}` : 'Reminder')}</p>
+          </div>
+          <button onClick={() => { setReminderBanner(null); setActiveTab('home'); }} className="text-xs font-bold text-primary px-2 py-1">View</button>
+          <button onClick={() => setReminderBanner(null)} className="text-gray-400 p-1"><X size={16} /></button>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,20 +1,36 @@
 
 import React, { useMemo } from 'react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, PieChart, Pie } from 'recharts';
-import { DailyLog, Habit, HabitStatus, Category } from '../types';
-import { getLogs, getLocalDate } from '../services/storageService';
+import { Habit, HabitStatus, CategoryDef } from '../types';
+import { getLogs, getLocalDate, getCategoryKind, getHabitStreak, getOverallStreak, getBestStreak } from '../services/storageService';
 
 interface DashboardProps {
   habits: Habit[];
+  categories: CategoryDef[];
 }
 
-const Dashboard: React.FC<DashboardProps> = ({ habits }) => {
-  const logs = useMemo(() => getLogs(), []); 
+const formatHours = (minutes: number) => Math.round((minutes / 60) * 10) / 10;
+
+const formatMinutes = (minutes: number) => {
+  const h = Math.floor(minutes / 60), m = minutes % 60;
+  return h > 0 ? (m > 0 ? `${h}h ${m}m` : `${h}h`) : `${m}m`;
+};
+
+const Dashboard: React.FC<DashboardProps> = ({ habits, categories }) => {
+  const logs = useMemo(() => getLogs(), []);
+  const overallStreak = useMemo(() => getOverallStreak(logs), [logs]);
+  const bestStreak = useMemo(() => getBestStreak(logs), [logs]);
+  const habitStreaks = useMemo(
+    () => habits.map(h => ({ habit: h, streak: getHabitStreak(h, logs) })).filter(x => x.streak > 0).sort((a, b) => b.streak - a.streak).slice(0, 5),
+    [habits, logs]
+  );
   
   // Calculate today's stats using Local Date instead of UTC
   const todayStr = getLocalDate();
   const todayLogs = logs.filter(l => l.date === todayStr);
-  const activeHabitsCount = habits.filter(h => h.enabled).length;
+  // Only habits scheduled for today, matching the Home screen.
+  const todayIndex = new Date().getDay();
+  const activeHabitsCount = habits.filter(h => h.enabled !== false && (!h.frequency || h.frequency.length === 0 || h.frequency.includes(todayIndex))).length;
   
   // Count distinct completed habits (ignoring multiple session logs)
   const distinctCompleted = new Set(todayLogs.filter(l => l.status === HabitStatus.COMPLETED).map(l => l.habitId)).size;
@@ -50,10 +66,10 @@ const Dashboard: React.FC<DashboardProps> = ({ habits }) => {
 
   // Subject/Sleep Duration Analysis (Today)
   const durationData = useMemo(() => {
-    const educationHabits = habits.filter(h => h.category === Category.EDUCATION);
-    const sleepHabit = habits.find(h => h.category === Category.SLEEP);
-    
-    const data = [];
+    const educationHabits = habits.filter(h => getCategoryKind(h.category, categories) === 'duration');
+    const sleepHabit = habits.find(h => getCategoryKind(h.category, categories) === 'sleep');
+
+    const data: { name: string; value: number; fill: string }[] = [];
 
     // Process Education - Sum up values
     educationHabits.forEach(h => {
@@ -70,12 +86,13 @@ const Dashboard: React.FC<DashboardProps> = ({ habits }) => {
         const habitLogs = todayLogs.filter(l => l.habitId === sleepHabit.id && l.status === HabitStatus.COMPLETED);
         const totalValue = habitLogs.reduce((sum, l) => sum + (l.value || 0), 0);
         if (totalValue > 0) {
-            data.push({ name: 'Sleep (hrs)', value: totalValue, fill: '#6366f1' }); // Indigo
+            // Sleep is stored in minutes; show it in hours to match the label.
+            data.push({ name: 'Sleep (hrs)', value: formatHours(totalValue), fill: '#6366f1' }); // Indigo
         }
     }
 
     return data;
-  }, [todayLogs, habits]);
+  }, [todayLogs, habits, categories]);
 
   const pieData = [
     { name: 'Completed', value: distinctCompleted, color: '#22c55e' },
@@ -97,11 +114,26 @@ const Dashboard: React.FC<DashboardProps> = ({ habits }) => {
         <div className="bg-white dark:bg-card p-4 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800">
           <p className="text-gray-500 text-sm font-medium">Streak</p>
           <div className="flex items-end gap-2 mt-1">
-            <span className="text-3xl font-bold text-success">3</span>
-            <span className="text-sm text-gray-400 mb-1">days</span>
+            <span className="text-3xl font-bold text-success">{overallStreak}</span>
+            <span className="text-sm text-gray-400 mb-1">day{overallStreak === 1 ? '' : 's'}</span>
           </div>
+          <p className="text-[11px] text-gray-400 mt-1">Best: {bestStreak} day{bestStreak === 1 ? '' : 's'}</p>
         </div>
       </div>
+
+      {habitStreaks.length > 0 && (
+        <div className="bg-white dark:bg-card p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800">
+          <h3 className="font-semibold text-lg mb-3 text-gray-900 dark:text-white">Habit Streaks</h3>
+          <div className="space-y-2">
+            {habitStreaks.map(({ habit, streak }) => (
+              <div key={habit.id} className="flex items-center justify-between text-sm">
+                <span className="font-medium text-gray-700 dark:text-gray-200">{habit.title}</span>
+                <span className="font-bold text-orange-500">🔥 {streak} day{streak === 1 ? '' : 's'}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Time Spent Chart (New) */}
       {durationData.length > 0 && (
@@ -176,7 +208,7 @@ const Dashboard: React.FC<DashboardProps> = ({ habits }) => {
                                   <td className="px-3 py-2 text-gray-500">{new Date(log.timestamp).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</td>
                                   <td className="px-3 py-2 font-medium dark:text-white">
                                     {habit?.title || 'Unknown'}
-                                    {log.value && <span className="text-gray-400 ml-2 text-xs">({log.value})</span>}
+                                    {log.value ? <span className="text-gray-400 ml-2 text-xs">({formatMinutes(log.value)})</span> : null}
                                   </td>
                                   <td className="px-3 py-2">
                                       <span className={`px-2 py-0.5 rounded text-xs ${log.status === HabitStatus.COMPLETED ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-600'}`}>
