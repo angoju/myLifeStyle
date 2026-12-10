@@ -1,7 +1,7 @@
 
 import React from 'react';
 import { DailyLog, Habit, HabitStatus } from '../types';
-import { Check, SkipForward } from 'lucide-react';
+import { Check, SkipForward, CalendarDays } from 'lucide-react';
 import { getLogs } from '../services/storageService';
 
 interface HistoryScreenProps {
@@ -28,56 +28,58 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({ habits }) => {
   });
 
   return (
-    <div className="space-y-6 pb-24">
-      <h1 className="text-2xl font-bold text-gray-900 dark:text-white px-2">History</h1>
-      
+    <div className="space-y-5 pb-24">
+      <div className="px-1 pt-6">
+        <h1 className="page-title">History</h1>
+        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Everything you've logged, day by day.</p>
+      </div>
+
       {Object.keys(groupedLogs).length === 0 && (
-          <div className="text-center py-20 text-gray-400">
-              <p>No activity logged yet.</p>
+          <div className="surface flex flex-col items-center px-6 py-14 text-center">
+              <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-400 dark:bg-white/[0.06]"><CalendarDays size={26} /></div>
+              <p className="font-semibold text-slate-700 dark:text-slate-200">No activity yet</p>
+              <p className="mt-1 text-sm text-slate-400">Complete a habit and it will show up here.</p>
           </div>
       )}
 
       {Object.entries(groupedLogs).map(([date, dayLogs]) => {
-        // Fix Date Parsing: 
-        // new Date("2023-12-03") assumes UTC midnight. 
-        // We explicitly treat it as local components to ensure it renders "Dec 3" not "Dec 2".
         const [y, m, d] = date.split('-').map(Number);
         const displayDate = new Date(y, m - 1, d);
-        
+        const doneCount = dayLogs.filter(l => l.status === HabitStatus.COMPLETED).length;
+
         return (
-        <div key={date} className="bg-white dark:bg-card rounded-2xl p-4 shadow-sm border border-gray-100 dark:border-gray-800">
-          <h3 className="text-xs font-bold text-gray-400 uppercase mb-3 tracking-wider">
-            {displayDate.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
-          </h3>
-          <div className="space-y-2">
+        <section key={date} className="surface overflow-hidden">
+          <header className="flex items-center justify-between border-b border-slate-100 bg-slate-50/60 px-4 py-3 dark:border-white/[0.06] dark:bg-white/[0.02]">
+            <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+              {displayDate.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}
+            </h3>
+            <span className="text-xs font-medium text-slate-400">{doneCount} done</span>
+          </header>
+          <ul className="divide-y divide-slate-100 dark:divide-white/[0.06]">
             {dayLogs.map((log, idx) => {
               const habit = habits.find(h => h.id === log.habitId);
+              const done = log.status === HabitStatus.COMPLETED;
               return (
-                <div key={`${date}-${idx}-${log.id || 'std'}`} className="flex items-center justify-between border-b border-gray-50 dark:border-gray-800 pb-2 last:border-0 last:pb-0">
-                  <div className="flex items-center gap-3">
-                    <span className="text-xs font-mono text-gray-400 bg-gray-50 dark:bg-gray-800 px-1.5 py-0.5 rounded">
-                        {new Date(log.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}
-                    </span>
-                    <div>
-                        <p className="font-semibold text-gray-900 dark:text-white text-sm leading-none">{habit?.title || 'Unknown Habit'}</p>
-                        {log.value && log.value > 0 && (
-                            <p className="text-[10px] text-indigo-500 font-bold mt-0.5">
-                                Logged: {formatHistoryDuration(log.value)}
-                            </p>
-                        )}
-                    </div>
+                <li key={`${date}-${idx}-${log.id || 'std'}`} className="flex items-center gap-3 px-4 py-3">
+                  <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${done ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400' : 'bg-slate-100 text-slate-400 dark:bg-white/[0.06]'}`}>
+                    {done ? <Check size={15} strokeWidth={3} /> : <SkipForward size={14} />}
                   </div>
-                  <div className={`px-2 py-1 rounded-md text-[10px] font-bold flex items-center gap-1 uppercase tracking-wide
-                    ${log.status === HabitStatus.COMPLETED ? 'bg-green-50 text-green-700 dark:bg-green-900/30 dark:text-green-400' : 'bg-gray-100 text-gray-500'}
-                  `}>
-                    {log.status === HabitStatus.COMPLETED ? <Check size={10} /> : <SkipForward size={10} />}
-                    {log.status}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-slate-900 dark:text-white">{habit?.title || 'Deleted habit'}</p>
+                    {log.value && log.value > 0 ? (
+                      <p className="text-xs font-medium text-primary dark:text-primary-400">{formatHistoryDuration(log.value)}</p>
+                    ) : (
+                      <p className="text-xs text-slate-400">{done ? 'Completed' : 'Skipped'}</p>
+                    )}
                   </div>
-                </div>
+                  <span className="text-xs tabular-nums text-slate-400">
+                    {new Date(log.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}
+                  </span>
+                </li>
               );
             })}
-          </div>
-        </div>
+          </ul>
+        </section>
       )})}
     </div>
   );

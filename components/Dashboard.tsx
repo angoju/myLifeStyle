@@ -1,6 +1,7 @@
 
 import React, { useMemo } from 'react';
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, PieChart, Pie } from 'recharts';
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, PieChart, Pie, CartesianGrid } from 'recharts';
+import { Target, Flame, Trophy, CheckCircle2 } from 'lucide-react';
 import { Habit, HabitStatus, CategoryDef } from '../types';
 import { getLogs, getLocalDate, getCategoryKind, getHabitStreak, getOverallStreak, getBestStreak } from '../services/storageService';
 
@@ -77,7 +78,7 @@ const Dashboard: React.FC<DashboardProps> = ({ habits, categories }) => {
         const totalValue = habitLogs.reduce((sum, l) => sum + (l.value || 0), 0);
         
         if (totalValue > 0) {
-            data.push({ name: h.title.split(' ')[0], value: totalValue, fill: '#ec4899' }); // Pink
+            data.push({ name: h.title.split(' ')[0], value: totalValue, fill: '#8b5cf6' });
         }
     });
 
@@ -87,7 +88,7 @@ const Dashboard: React.FC<DashboardProps> = ({ habits, categories }) => {
         const totalValue = habitLogs.reduce((sum, l) => sum + (l.value || 0), 0);
         if (totalValue > 0) {
             // Sleep is stored in minutes; show it in hours to match the label.
-            data.push({ name: 'Sleep (hrs)', value: formatHours(totalValue), fill: '#6366f1' }); // Indigo
+            data.push({ name: 'Sleep (hrs)', value: formatHours(totalValue), fill: '#4f46e5' });
         }
     }
 
@@ -95,133 +96,150 @@ const Dashboard: React.FC<DashboardProps> = ({ habits, categories }) => {
   }, [todayLogs, habits, categories]);
 
   const pieData = [
-    { name: 'Completed', value: distinctCompleted, color: '#22c55e' },
-    { name: 'Skipped', value: distinctSkipped, color: '#9ca3af' },
-    { name: 'Remaining', value: Math.max(0, activeHabitsCount - distinctCompleted - distinctSkipped), color: '#1e293b' }
+    { name: 'Completed', value: distinctCompleted, color: '#10b981' },
+    { name: 'Skipped', value: distinctSkipped, color: '#94a3b8' },
+    { name: 'Remaining', value: Math.max(0, activeHabitsCount - distinctCompleted - distinctSkipped), color: 'rgba(148,163,184,0.25)' }
+  ];
+
+  const isDark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
+  const axisColor = isDark ? '#64748b' : '#94a3b8';
+  const tooltipStyle = { borderRadius: 12, border: 'none', background: '#0f172a', color: '#fff', fontSize: 12, boxShadow: '0 10px 30px -10px rgba(0,0,0,0.4)' };
+  const weekTotal = weeklyData.reduce((s, d) => s + d.completed, 0);
+  const recent = todayLogs.filter(l => [HabitStatus.COMPLETED, HabitStatus.SKIPPED].includes(l.status)).sort((a, b) => b.timestamp - a.timestamp).slice(0, 6);
+
+  const kpis = [
+    { label: 'Today', value: `${progress}%`, sub: distinctSkipped > 0 ? `${distinctSkipped} skipped` : `${distinctCompleted} of ${effectiveTotal} done`, icon: Target, tint: 'from-primary-600 to-secondary' },
+    { label: 'Current streak', value: `${overallStreak}`, sub: overallStreak === 1 ? 'day' : 'days', icon: Flame, tint: 'from-orange-500 to-amber-400' },
+    { label: 'Best streak', value: `${bestStreak}`, sub: bestStreak === 1 ? 'day' : 'days', icon: Trophy, tint: 'from-amber-500 to-yellow-400' },
+    { label: 'This week', value: `${weekTotal}`, sub: 'habits done', icon: CheckCircle2, tint: 'from-emerald-500 to-teal-400' },
   ];
 
   return (
-    <div className="space-y-6 pb-20">
-      {/* Overview Cards */}
-      <div className="grid grid-cols-2 gap-4">
-        <div className="bg-white dark:bg-card p-4 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800">
-          <p className="text-gray-500 text-sm font-medium">Daily Completion</p>
-          <div className="flex items-end gap-2 mt-1">
-            <span className="text-3xl font-bold text-primary">{progress}%</span>
-            {distinctSkipped > 0 && <span className="text-xs text-gray-400 mb-1">({distinctSkipped} skipped)</span>}
+    <div className="space-y-5 pb-20">
+      <div className="px-1 pt-6">
+        <h1 className="page-title">Insights</h1>
+        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">How your routine is going.</p>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        {kpis.map(({ label, value, sub, icon: Icon, tint }) => (
+          <div key={label} className="surface p-4">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">{label}</p>
+              <div className={`flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br ${tint} text-white`}><Icon size={14} /></div>
+            </div>
+            <p className="mt-3 text-[28px] font-bold leading-none tracking-tight text-slate-900 dark:text-white tabular-nums">{value}</p>
+            <p className="mt-1.5 text-xs text-slate-400">{sub}</p>
           </div>
+        ))}
+      </div>
+
+      <div className="surface p-5">
+        <div className="mb-4 flex items-baseline justify-between">
+          <h3 className="text-base font-semibold text-slate-900 dark:text-white">Last 7 days</h3>
+          <span className="text-xs text-slate-400">habits completed</span>
         </div>
-        <div className="bg-white dark:bg-card p-4 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800">
-          <p className="text-gray-500 text-sm font-medium">Streak</p>
-          <div className="flex items-end gap-2 mt-1">
-            <span className="text-3xl font-bold text-success">{overallStreak}</span>
-            <span className="text-sm text-gray-400 mb-1">day{overallStreak === 1 ? '' : 's'}</span>
-          </div>
-          <p className="text-[11px] text-gray-400 mt-1">Best: {bestStreak} day{bestStreak === 1 ? '' : 's'}</p>
+        <div className="h-44 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={weeklyData} margin={{ top: 4, right: 0, left: -28, bottom: 0 }}>
+              <CartesianGrid vertical={false} stroke={isDark ? 'rgba(255,255,255,0.06)' : '#f1f5f9'} />
+              <XAxis dataKey="name" tickLine={false} axisLine={false} tick={{ fill: axisColor, fontSize: 11 }} />
+              <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fill: axisColor, fontSize: 11 }} />
+              <Tooltip cursor={{ fill: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(79,70,229,0.06)' }} contentStyle={tooltipStyle} itemStyle={{ color: '#fff' }} />
+              <Bar dataKey="completed" name="Completed" radius={[6, 6, 0, 0]} maxBarSize={28}>
+                {weeklyData.map((_, i) => <Cell key={i} fill={i === weeklyData.length - 1 ? '#4f46e5' : (isDark ? '#3730a3' : '#c7d2fe')} />)}
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
         </div>
       </div>
 
       {habitStreaks.length > 0 && (
-        <div className="bg-white dark:bg-card p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800">
-          <h3 className="font-semibold text-lg mb-3 text-gray-900 dark:text-white">Habit Streaks</h3>
-          <div className="space-y-2">
+        <div className="surface p-5">
+          <h3 className="mb-3 text-base font-semibold text-slate-900 dark:text-white">Top streaks</h3>
+          <div className="divide-y divide-slate-100 dark:divide-white/[0.06]">
             {habitStreaks.map(({ habit, streak }) => (
-              <div key={habit.id} className="flex items-center justify-between text-sm">
-                <span className="font-medium text-gray-700 dark:text-gray-200">{habit.title}</span>
-                <span className="font-bold text-orange-500">🔥 {streak} day{streak === 1 ? '' : 's'}</span>
+              <div key={habit.id} className="flex items-center justify-between py-2.5 text-sm">
+                <span className="font-medium text-slate-700 dark:text-slate-200">{habit.title}</span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-orange-50 px-2.5 py-0.5 text-xs font-bold text-orange-600 dark:bg-orange-500/10 dark:text-orange-400">
+                  <Flame size={12} /> {streak} day{streak === 1 ? '' : 's'}
+                </span>
               </div>
             ))}
           </div>
         </div>
       )}
 
-      {/* Time Spent Chart (New) */}
-      {durationData.length > 0 && (
-          <div className="bg-white dark:bg-card p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800">
-            <h3 className="font-semibold text-lg mb-4 text-gray-900 dark:text-white">Time Spent Today</h3>
-            <div className="h-48 w-full">
+      <div className="grid gap-5 sm:grid-cols-2">
+        <div className="surface p-5">
+          <h3 className="mb-2 text-base font-semibold text-slate-900 dark:text-white">Today's breakdown</h3>
+          <div className="relative h-44 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie data={pieData} innerRadius={56} outerRadius={74} paddingAngle={3} cornerRadius={6} dataKey="value" stroke="none">
+                  {pieData.map((entry, index) => <Cell key={`cell-${index}`} fill={entry.color} />)}
+                </Pie>
+              </PieChart>
+            </ResponsiveContainer>
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+              <span className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">{distinctCompleted}</span>
+              <span className="text-[11px] font-medium text-slate-400">done</span>
+            </div>
+          </div>
+          <div className="mt-2 flex justify-center gap-4 text-xs font-medium text-slate-500 dark:text-slate-400">
+            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-emerald-500" /> Done</span>
+            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-slate-400" /> Skipped</span>
+            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-slate-300/60 dark:bg-slate-600" /> To do</span>
+          </div>
+        </div>
+
+        {durationData.length > 0 && (
+          <div className="surface p-5">
+            <h3 className="text-base font-semibold text-slate-900 dark:text-white">Time spent today</h3>
+            <p className="mb-2 text-xs text-slate-400">Study in minutes · sleep in hours</p>
+            <div className="h-44 w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={durationData} layout="vertical">
+                <BarChart data={durationData} layout="vertical" margin={{ left: 0, right: 8 }}>
                   <XAxis type="number" hide />
-                  <YAxis dataKey="name" type="category" width={80} tick={{fill: '#94a3b8', fontSize: 12}} />
-                  <Tooltip 
-                    cursor={{fill: 'transparent'}}
-                    contentStyle={{ borderRadius: '8px', border: 'none', background: '#1e293b', color: '#fff' }}
-                  />
-                  <Bar dataKey="value" radius={[0, 4, 4, 0]} barSize={20}>
-                    {durationData.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={entry.fill} />
-                    ))}
+                  <YAxis dataKey="name" type="category" width={84} tickLine={false} axisLine={false} tick={{ fill: axisColor, fontSize: 11 }} />
+                  <Tooltip cursor={{ fill: 'transparent' }} contentStyle={tooltipStyle} itemStyle={{ color: '#fff' }} />
+                  <Bar dataKey="value" radius={[0, 6, 6, 0]} barSize={18}>
+                    {durationData.map((entry, index) => <Cell key={`cell-${index}`} fill={entry.fill} />)}
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
             </div>
-            <p className="text-xs text-center text-gray-400 mt-2">Study in Mins / Sleep in Hours</p>
           </div>
-      )}
-
-      {/* Pie Chart */}
-      <div className="bg-white dark:bg-card p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800">
-        <h3 className="font-semibold text-lg mb-4 text-gray-900 dark:text-white">Today's Breakdown</h3>
-        <div className="h-48 w-full flex items-center justify-center">
-          <ResponsiveContainer width="100%" height="100%">
-            <PieChart>
-              <Pie
-                data={pieData}
-                innerRadius={60}
-                outerRadius={80}
-                paddingAngle={5}
-                dataKey="value"
-                stroke="none"
-              >
-                {pieData.map((entry, index) => (
-                  <Cell key={`cell-${index}`} fill={entry.color} />
-                ))}
-              </Pie>
-            </PieChart>
-          </ResponsiveContainer>
-        </div>
-        <div className="flex justify-center gap-4 text-sm mt-2">
-            <div className="flex items-center gap-1"><div className="w-3 h-3 rounded-full bg-success"></div> Done</div>
-            <div className="flex items-center gap-1"><div className="w-3 h-3 rounded-full bg-gray-400"></div> Skipped</div>
-            <div className="flex items-center gap-1"><div className="w-3 h-3 rounded-full bg-slate-800"></div> To Do</div>
-        </div>
+        )}
       </div>
-      
-      {/* Logs Table */}
-      <div className="bg-white dark:bg-card p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800">
-          <h3 className="font-semibold text-lg mb-4 text-gray-900 dark:text-white">Recent Activity</h3>
-          <div className="overflow-x-auto">
-              <table className="w-full text-sm text-left">
-                  <thead className="text-xs text-gray-500 uppercase bg-gray-50 dark:bg-gray-800">
-                      <tr>
-                          <th className="px-3 py-2">Time</th>
-                          <th className="px-3 py-2">Item</th>
-                          <th className="px-3 py-2">Status</th>
-                      </tr>
-                  </thead>
-                  <tbody>
-                      {todayLogs.filter(l => [HabitStatus.COMPLETED, HabitStatus.SKIPPED].includes(l.status)).sort((a,b) => b.timestamp - a.timestamp).slice(0, 5).map((log, i) => {
-                          const habit = habits.find(h => h.id === log.habitId);
-                          return (
-                              <tr key={i} className="border-b dark:border-gray-700">
-                                  <td className="px-3 py-2 text-gray-500">{new Date(log.timestamp).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</td>
-                                  <td className="px-3 py-2 font-medium dark:text-white">
-                                    {habit?.title || 'Unknown'}
-                                    {log.value ? <span className="text-gray-400 ml-2 text-xs">({formatMinutes(log.value)})</span> : null}
-                                  </td>
-                                  <td className="px-3 py-2">
-                                      <span className={`px-2 py-0.5 rounded text-xs ${log.status === HabitStatus.COMPLETED ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-600'}`}>
-                                          {log.status}
-                                      </span>
-                                  </td>
-                              </tr>
-                          );
-                      })}
-                  </tbody>
-              </table>
-              {todayLogs.length === 0 && <p className="text-center text-gray-400 py-4">No activity yet today.</p>}
-          </div>
+
+      <div className="surface p-5">
+        <h3 className="mb-3 text-base font-semibold text-slate-900 dark:text-white">Recent activity</h3>
+        {recent.length === 0 ? (
+          <p className="py-6 text-center text-sm text-slate-400">No activity yet today.</p>
+        ) : (
+          <ul className="divide-y divide-slate-100 dark:divide-white/[0.06]">
+            {recent.map((log, i) => {
+              const habit = habits.find(h => h.id === log.habitId);
+              const done = log.status === HabitStatus.COMPLETED;
+              return (
+                <li key={i} className="flex items-center gap-3 py-2.5">
+                  <span className={`h-2 w-2 shrink-0 rounded-full ${done ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-slate-800 dark:text-slate-100">
+                      {habit?.title || 'Deleted habit'}
+                      {log.value ? <span className="ml-1.5 text-xs font-normal text-slate-400">{formatMinutes(log.value)}</span> : null}
+                    </p>
+                  </div>
+                  <span className="text-xs tabular-nums text-slate-400">{new Date(log.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                  <span className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${done ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400' : 'bg-slate-100 text-slate-500 dark:bg-white/[0.06] dark:text-slate-400'}`}>
+                    {done ? 'Done' : 'Skipped'}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
     </div>
   );
