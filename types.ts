@@ -2,6 +2,7 @@
 export enum Category {
   MORNING = 'Morning Routine',
   SUPPLEMENTS = 'Supplements',
+  MEDICINE = 'Medicine',
   DIET = 'Diet',
   FITNESS = 'Fitness',
   EDUCATION = 'Education',

@@ -58,6 +58,7 @@ const getHabitIcon = (title: string, category: string, kind: CategoryKind = 'sim
   if (c.includes('chem') || t.includes('chem')) return <FlaskConical className="text-pink-500" size={20} />;
 
   if (c.includes('morning')) return <Sun className="text-orange-500" size={20} />;
+  if (c.includes('medicine') || t.includes('tablet') || t.includes('medicine')) return <Pill className="text-rose-500" size={20} />;
   if (c.includes('supplements')) return <Pill className="text-emerald-500" size={20} />;
   if (c.includes('diet')) return <Utensils className="text-blue-500" size={20} />;
   if (c.includes('fitness')) return <Dumbbell className="text-cyan-500" size={20} />;
@@ -147,50 +148,46 @@ const HabitCard: React.FC<HabitCardProps> = ({ habit, kind = 'simple' as Categor
       }
   };
 
+  const tone = isCompleted
+    ? 'border-emerald-200/80 bg-emerald-50/60 dark:border-emerald-500/20 dark:bg-emerald-500/[0.07]'
+    : isSkipped
+      ? 'border-slate-200/70 bg-slate-100/70 dark:border-white/[0.04] dark:bg-white/[0.02]'
+      : 'border-slate-200/70 bg-white hover:-translate-y-0.5 hover:shadow-[0_12px_28px_-12px_rgba(15,23,42,0.18)] dark:border-white/[0.06] dark:bg-card';
+
+  const smallInput = 'w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-center text-xs font-semibold text-slate-900 outline-none focus:border-primary-400 focus:ring-2 focus:ring-primary/15 dark:border-white/10 dark:bg-white/[0.06] dark:text-white';
+
   return (
-    <div className={`
-      flex flex-col justify-between p-3 rounded-2xl border transition-all duration-300 h-full min-h-[160px] relative overflow-hidden group
-      ${isCompleted 
-        ? 'bg-green-50/80 border-green-200 dark:bg-green-900/20 dark:border-green-800' 
-        : isSkipped
-          ? 'bg-gray-100 border-gray-200 dark:bg-gray-800 dark:border-gray-700 opacity-60'
-          : 'bg-white border-gray-100 dark:bg-card dark:border-gray-800 shadow-sm hover:shadow-md'
-      }
-    `}>
+    <div className={`group relative flex h-full min-h-[172px] flex-col overflow-hidden rounded-2xl border p-3.5 shadow-soft transition-all duration-300 ${tone}`}>
       {!showLogList && (
           <>
-            <div className="flex justify-between items-start mb-2">
-                <div className={`w-9 h-9 rounded-xl flex items-center justify-center border transition-colors
-                    ${isCompleted ? 'bg-green-100 border-green-200 dark:bg-green-900/40 dark:border-green-800' : 'bg-gray-50 border-gray-100 dark:bg-gray-800 dark:border-gray-700'}
-                `}>
-                {getHabitIcon(habit.title, habit.category, kind)}
+            <div className="flex items-start justify-between mb-3">
+                <div className={`flex h-10 w-10 items-center justify-center rounded-xl transition-colors ${isCompleted ? 'bg-emerald-100 dark:bg-emerald-500/15' : 'bg-slate-100 dark:bg-white/[0.06]'} ${isSkipped ? 'opacity-50' : ''}`}>
+                  {getHabitIcon(habit.title, habit.category, kind)}
                 </div>
-                <div className="text-right">
-                    {isCompleted ? (
-                        <div className="flex flex-col items-end">
-                            <div className="bg-green-500 text-white p-1 rounded-full"><Check size={10} strokeWidth={4} /></div>
-                            {requiresValue && loggedValue && loggedValue > 0 && (
-                                <button onClick={() => setShowLogList(true)} className="text-[10px] font-bold text-green-600 mt-1 bg-green-100 px-1.5 py-0.5 rounded-full flex items-center gap-1">
-                                    {formatDuration(loggedValue)} <Edit2 size={8} />
-                                </button>
-                            )}
-                        </div>
-                    ) : isSkipped ? (
-                        <div className="bg-gray-400 text-white p-1 rounded-full"><SkipForward size={10} strokeWidth={3} /></div>
-                    ) : (
-                        <span className="text-[10px] font-bold text-gray-400 dark:text-gray-500 font-mono">{habit.time}</span>
-                    )}
-                </div>
+                {isCompleted ? (
+                    <div className="flex flex-col items-end gap-1">
+                        <div className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500 text-white shadow-sm shadow-emerald-500/40"><Check size={13} strokeWidth={3.5} /></div>
+                        {requiresValue && loggedValue && loggedValue > 0 && (
+                            <button onClick={() => setShowLogList(true)} className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700 hover:bg-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300">
+                                {formatDuration(loggedValue)} <Edit2 size={9} />
+                            </button>
+                        )}
+                    </div>
+                ) : isSkipped ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:bg-white/[0.06] dark:text-slate-400"><SkipForward size={10} /> Skipped</span>
+                ) : (
+                    <span className="rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-bold tabular-nums text-slate-600 dark:bg-white/[0.06] dark:text-slate-300">{habit.time}</span>
+                )}
             </div>
 
-            <div className="flex-1 mb-2">
-                <span className={`text-[8px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider mb-1 inline-block ${getCategoryColor(habit.category)}`}>
+            <div className={`flex-1 mb-3 ${isSkipped ? 'opacity-60' : ''}`}>
+                <span className={`mb-1.5 inline-block rounded-md px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider ${getCategoryColor(habit.category)}`}>
                     {habit.category}
                 </span>
-                <h3 className="font-semibold text-sm leading-tight text-gray-900 dark:text-white">{habit.title}</h3>
+                <h3 className={`text-[15px] font-semibold leading-snug text-slate-900 dark:text-white ${isSkipped ? 'line-through decoration-slate-400' : ''}`}>{habit.title}</h3>
                 {streak > 0 && (
-                    <span title={`${streak}-day streak`} className="inline-flex items-center gap-0.5 mt-1 text-[10px] font-bold text-orange-500">
-                        <Flame size={11} strokeWidth={2.5} /> {streak} day{streak === 1 ? '' : 's'}
+                    <span title={`${streak}-day streak`} className="mt-1 inline-flex items-center gap-0.5 text-[11px] font-semibold text-orange-500">
+                        <Flame size={12} strokeWidth={2.5} /> {streak} day{streak === 1 ? '' : 's'}
                     </span>
                 )}
             </div>
@@ -199,40 +196,32 @@ const HabitCard: React.FC<HabitCardProps> = ({ habit, kind = 'simple' as Categor
                 {showInput ? (
                     <div className="animate-in slide-in-from-bottom-2 fade-in">
                         {isSleep ? (
-                            <div className="flex gap-1 mb-2">
-                                <input type="number" value={sleepHrs} onChange={(e) => setSleepHrs(e.target.value)} placeholder="Hr" className="w-1/2 p-2 text-center rounded-lg border text-xs !bg-white !text-gray-900 !border-gray-200" />
-                                <input type="number" value={sleepMins} onChange={(e) => setSleepMins(e.target.value)} placeholder="Min" className="w-1/2 p-2 text-center rounded-lg border text-xs !bg-white !text-gray-900 !border-gray-200" />
+                            <div className="mb-2 flex gap-1.5">
+                                <input type="number" value={sleepHrs} onChange={(e) => setSleepHrs(e.target.value)} placeholder="Hr" className={smallInput} />
+                                <input type="number" value={sleepMins} onChange={(e) => setSleepMins(e.target.value)} placeholder="Min" className={smallInput} />
                             </div>
                         ) : (
-                            <input type="number" value={inputValue} onChange={(e) => setInputValue(e.target.value)} placeholder="Mins" autoFocus className="w-full p-2 mb-2 text-center rounded-lg border text-xs !bg-white !text-gray-900 !border-gray-200" />
+                            <input type="number" value={inputValue} onChange={(e) => setInputValue(e.target.value)} placeholder="Mins" autoFocus className={`${smallInput} mb-2`} />
                         )}
-                        <div className="flex gap-1">
-                            <button onClick={() => setShowInput(false)} className="flex-1 bg-gray-200 text-gray-500 p-2 rounded-lg"><X size={14} className="mx-auto"/></button>
-                            <button onClick={handleComplete} className="flex-1 bg-primary text-white p-2 rounded-lg"><Check size={14} className="mx-auto"/></button>
+                        <div className="flex gap-1.5">
+                            <button onClick={() => setShowInput(false)} aria-label="Cancel" className="flex-1 rounded-lg bg-slate-100 py-2 text-slate-500 hover:bg-slate-200 dark:bg-white/[0.06] dark:text-slate-300"><X size={14} className="mx-auto"/></button>
+                            <button onClick={handleComplete} aria-label="Save" className="flex-1 rounded-lg bg-primary py-2 text-white hover:bg-primary-700"><Check size={14} className="mx-auto"/></button>
                         </div>
                     </div>
                 ) : (
-                    <div className="flex gap-2">
-                        {/* Primary Button: Done or Add */}
+                    <div className="flex gap-1.5">
                         {(!isCompleted || requiresValue) && !isSkipped && (
-                            <button onClick={handleComplete} className={`flex-1 text-white py-2 rounded-lg font-bold text-xs shadow-sm active:scale-95 ${requiresValue && isCompleted ? 'bg-indigo-500' : 'bg-primary'}`}>
-                                {requiresValue && isCompleted ? <><Plus size={12} className="inline mr-1"/> Add</> : requiresValue ? (isSleep ? 'Log Sleep' : 'Log Time') : 'Done'}
+                            <button onClick={handleComplete} className={`flex-1 inline-flex items-center justify-center gap-1 rounded-lg py-2 text-xs font-semibold text-white shadow-sm transition active:scale-95 ${requiresValue && isCompleted ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-primary hover:bg-primary-700'}`}>
+                                {requiresValue && isCompleted ? <><Plus size={13} /> Add</> : requiresValue ? (isSleep ? 'Log sleep' : 'Log time') : <><Check size={13} strokeWidth={3} /> Done</>}
                             </button>
                         )}
-                        
-                        {/* Skip Button: Only for pending habits */}
                         {!isCompleted && !isSkipped && (
-                            <button 
-                                onClick={() => onAction(habit.id, HabitStatus.SKIPPED)} 
-                                className="px-3 bg-gray-100 text-gray-500 py-2 rounded-lg text-xs font-bold hover:bg-gray-200 transition-colors"
-                            >
+                            <button onClick={() => onAction(habit.id, HabitStatus.SKIPPED)} className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-500 transition hover:bg-slate-200 dark:bg-white/[0.06] dark:text-slate-400 dark:hover:bg-white/10">
                                 Skip
                             </button>
                         )}
-
-                        {/* Undo Button: For Completed or Skipped (except requiresValue partial completion) */}
                         {(isCompleted || isSkipped) && !requiresValue && (
-                            <button onClick={() => onAction(habit.id, HabitStatus.PENDING)} className="flex-1 bg-gray-100 text-gray-500 py-2 rounded-lg text-xs flex items-center justify-center gap-1 font-semibold"><RotateCcw size={12} /> Undo</button>
+                            <button onClick={() => onAction(habit.id, HabitStatus.PENDING)} className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg bg-white/70 py-2 text-xs font-semibold text-slate-500 ring-1 ring-slate-200 transition hover:bg-white dark:bg-white/[0.04] dark:text-slate-400 dark:ring-white/10"><RotateCcw size={12} /> Undo</button>
                         )}
                     </div>
                 )}
@@ -241,32 +230,32 @@ const HabitCard: React.FC<HabitCardProps> = ({ habit, kind = 'simple' as Categor
       )}
 
       {showLogList && (
-          <div className="absolute inset-0 bg-white dark:bg-slate-800 z-10 p-3 flex flex-col animate-in slide-in-from-right-4">
-              <div className="flex justify-between items-center mb-2 pb-2 border-b border-gray-100 dark:border-gray-700">
-                  <h4 className="text-xs font-bold text-gray-500 uppercase">Sessions</h4>
-                  <button onClick={() => setShowLogList(false)} className="text-gray-400"><X size={14}/></button>
+          <div className="absolute inset-0 z-10 flex flex-col bg-white p-3.5 animate-in slide-in-from-right-4 dark:bg-card">
+              <div className="mb-2 flex items-center justify-between border-b border-slate-100 pb-2 dark:border-white/[0.06]">
+                  <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Sessions</h4>
+                  <button onClick={() => setShowLogList(false)} aria-label="Close" className="icon-btn !h-7 !w-7"><X size={14}/></button>
               </div>
-              <div className="flex-1 overflow-y-auto space-y-2">
+              <div className="flex-1 space-y-1.5 overflow-y-auto">
                   {logs.map((log) => (
-                      <div key={log.id} className="flex items-center justify-between bg-gray-50 dark:bg-slate-700/50 p-2 rounded-lg">
+                      <div key={log.id} className="flex items-center justify-between rounded-lg bg-slate-50 p-2 dark:bg-white/[0.04]">
                           {editingLogId === log.id ? (
-                              <div className="flex gap-1 w-full">
+                              <div className="flex w-full gap-1">
                                   {isSleep ? (
                                     <>
-                                     <input type="number" value={sleepHrs} onChange={e => setSleepHrs(e.target.value)} className="w-8 p-1 text-xs border rounded !bg-white !text-gray-900 !border-gray-200" />
-                                     <input type="number" value={sleepMins} onChange={e => setSleepMins(e.target.value)} className="w-8 p-1 text-xs border rounded !bg-white !text-gray-900 !border-gray-200" />
+                                     <input type="number" value={sleepHrs} onChange={e => setSleepHrs(e.target.value)} className={`${smallInput} !py-1`} />
+                                     <input type="number" value={sleepMins} onChange={e => setSleepMins(e.target.value)} className={`${smallInput} !py-1`} />
                                     </>
                                   ) : (
-                                     <input type="number" value={inputValue} onChange={e => setInputValue(e.target.value)} className="flex-1 p-1 text-xs border rounded !bg-white !text-gray-900 !border-gray-200" />
+                                     <input type="number" value={inputValue} onChange={e => setInputValue(e.target.value)} className={`${smallInput} !py-1`} />
                                   )}
-                                  <button onClick={() => handleSaveEdit(log.id!)} className="text-green-500"><Check size={14}/></button>
+                                  <button onClick={() => handleSaveEdit(log.id!)} aria-label="Save" className="px-1 text-emerald-500"><Check size={14}/></button>
                               </div>
                           ) : (
                               <>
-                                  <span className="text-xs font-bold text-gray-700 dark:text-gray-200">{formatDuration(log.value || 0)}</span>
-                                  <div className="flex gap-1">
-                                      <button onClick={() => startEditingLog(log)} className="text-blue-400 p-1"><Edit2 size={12}/></button>
-                                      <button onClick={() => onDeleteLog && onDeleteLog(habit.id, log.id!)} className="text-red-400 p-1"><Trash2 size={12}/></button>
+                                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">{formatDuration(log.value || 0)}</span>
+                                  <div className="flex gap-0.5">
+                                      <button onClick={() => startEditingLog(log)} aria-label="Edit" className="rounded p-1 text-slate-400 hover:text-primary"><Edit2 size={12}/></button>
+                                      <button onClick={() => onDeleteLog && onDeleteLog(habit.id, log.id!)} aria-label="Delete" className="rounded p-1 text-slate-400 hover:text-red-500"><Trash2 size={12}/></button>
                                   </div>
                               </>
                           )}

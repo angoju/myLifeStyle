@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect, useRef } from 'react';
-import { X, Check, Trash2, Search, Plus, ChevronDown, Edit2, Settings } from 'lucide-react';
+import { X, Check, Trash2, Search, Plus, ChevronDown, Settings2 } from 'lucide-react';
 import { Habit } from '../types';
 import { getCategories, addSubItem, getCategoryIdByName, initCategories } from '../services/storageService';
 import CategoryManager from './CategoryManager';
@@ -122,86 +122,68 @@ const HabitEditor: React.FC<HabitEditorProps> = ({ initialHabit, onSave, onDelet
     item.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
+  const presets: { label: string; days: number[] }[] = [
+    { label: 'Every day', days: [0, 1, 2, 3, 4, 5, 6] },
+    { label: 'Weekdays', days: [1, 2, 3, 4, 5] },
+    { label: 'Weekends', days: [0, 6] },
+  ];
+  const sameDays = (a: number[] = [], b: number[]) => a.length === b.length && b.every(d => a.includes(d));
+
   return (
     <>
-    <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in">
-      <div className="bg-white dark:bg-slate-900 w-full max-w-md sm:rounded-3xl rounded-t-3xl p-6 shadow-2xl animate-in slide-in-from-bottom-10 h-[90vh] sm:h-auto overflow-y-auto flex flex-col">
-        <div className="flex justify-between items-center mb-6">
-          <h2 className="text-xl font-bold dark:text-white">
-            {habit.id ? 'Edit Habit' : 'New Habit'}
-          </h2>
-          <button onClick={onClose} className="p-2 bg-gray-100 dark:bg-slate-800 rounded-full text-gray-500">
-            <X size={20} />
-          </button>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-sm animate-in fade-in sm:items-center sm:p-4">
+      <div className="flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl animate-in slide-in-from-bottom-10 dark:bg-card sm:rounded-3xl">
+        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-white/[0.06]">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900 dark:text-white">{habit.id ? 'Edit habit' : 'New habit'}</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">{habit.id ? 'Update the details below' : 'Pick from a category or type your own'}</p>
+          </div>
+          <button onClick={onClose} aria-label="Close" className="icon-btn"><X size={20} /></button>
         </div>
 
-        <div className="space-y-6 flex-1 overflow-y-auto pb-4">
-          
-          {/* Category Dropdown with Manager Button */}
+        <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5">
           <div>
-            <div className="flex justify-between items-center mb-2">
-                <label className="block text-xs font-bold text-gray-500 uppercase">Category</label>
-                <button onClick={() => setShowCatManager(true)} className="text-xs font-bold text-primary flex items-center gap-1">
-                    <Settings size={12} /> Manage
+            <div className="mb-2 flex items-center justify-between">
+                <label className="field-label !mb-0">Category</label>
+                <button onClick={() => setShowCatManager(true)} className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline dark:text-primary-400">
+                    <Settings2 size={13} /> Manage
                 </button>
             </div>
             <div className="relative">
-                <select
-                    value={habit.category}
-                    onChange={(e) => setHabit({...habit, category: e.target.value})}
-                    className="w-full p-4 !bg-white border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-primary !text-gray-900 font-medium appearance-none cursor-pointer shadow-sm"
-                >
-                    {categories.map(cat => (
-                        <option key={cat.id} value={cat.name}>{cat.name}</option>
-                    ))}
+                <select value={habit.category} onChange={(e) => setHabit({...habit, category: e.target.value})} className="field appearance-none cursor-pointer pr-10">
+                    {categories.map(cat => <option key={cat.id} value={cat.name}>{cat.name}</option>)}
                 </select>
-                <div className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none text-gray-500">
-                    <ChevronDown size={20} />
-                </div>
+                <ChevronDown size={18} className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
             </div>
           </div>
 
-          {/* Sub-Item Autocomplete */}
           <div ref={dropdownRef} className="relative z-10">
-            <label className="block text-xs font-bold text-gray-500 uppercase mb-2">Habit Name</label>
+            <label className="field-label">Habit name</label>
             <div className="relative">
-                <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
-                <input 
-                    type="text" 
+                <Search className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={17} />
+                <input
+                    type="text"
                     value={searchQuery}
                     onClick={() => setIsDropdownOpen(true)}
-                    onChange={(e) => {
-                        setSearchQuery(e.target.value);
-                        setIsDropdownOpen(true);
-                    }}
-                    className="w-full pl-11 pr-4 py-4 !bg-white border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-primary !text-gray-900 font-medium shadow-sm"
+                    onChange={(e) => { setSearchQuery(e.target.value); setIsDropdownOpen(true); }}
+                    className="field !pl-11"
                     placeholder="Search or type custom..."
                 />
             </div>
-
             {isDropdownOpen && (
-                <div className="absolute top-full left-0 right-0 mt-2 bg-white rounded-xl shadow-xl border border-gray-100 max-h-48 overflow-y-auto z-20">
+                <div className="absolute left-0 right-0 top-full z-20 mt-2 max-h-52 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 shadow-xl dark:border-white/10 dark:bg-slate-900">
                     {filteredItems.length > 0 ? (
                         filteredItems.map(item => (
-                            <button
-                                key={item}
-                                onClick={() => {
-                                    setSearchQuery(item);
-                                    setIsDropdownOpen(false);
-                                }}
-                                className="w-full text-left px-4 py-3 text-sm font-medium text-gray-900 hover:bg-gray-50 border-b border-gray-50 last:border-0"
-                            >
+                            <button key={item} onClick={() => { setSearchQuery(item); setIsDropdownOpen(false); }}
+                                className="w-full rounded-lg px-3 py-2.5 text-left text-sm font-medium text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-white/[0.06]">
                                 {item}
                             </button>
                         ))
                     ) : (
                         <div className="p-3 text-center">
-                            <p className="text-xs text-gray-400 mb-2">Item not found</p>
-                            <button 
-                                onClick={() => setIsDropdownOpen(false)}
-                                className="text-primary text-sm font-bold flex items-center justify-center gap-1 mx-auto"
-                            >
-                                <Plus size={14} /> Add "{searchQuery}"
+                            <p className="mb-2 text-xs text-slate-400">Not in this category yet</p>
+                            <button onClick={() => setIsDropdownOpen(false)} className="mx-auto flex items-center justify-center gap-1 text-sm font-semibold text-primary dark:text-primary-400">
+                                <Plus size={14} /> Use "{searchQuery}"
                             </button>
                         </div>
                     )}
@@ -209,75 +191,56 @@ const HabitEditor: React.FC<HabitEditorProps> = ({ initialHabit, onSave, onDelet
             )}
           </div>
 
-          {/* Time & Description */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-bold text-gray-500 uppercase mb-2">Time</label>
-              <input 
-                type="time" 
-                value={habit.time || ''} 
-                onChange={e => setHabit({...habit, time: e.target.value})}
-                className="w-full p-4 !bg-white border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-primary !text-gray-900 font-medium shadow-sm"
-              />
+              <label className="field-label">Time</label>
+              <input type="time" value={habit.time || ''} onChange={e => setHabit({...habit, time: e.target.value})} className="field" />
             </div>
             <div>
-                <label className="block text-xs font-bold text-gray-500 uppercase mb-2">Description</label>
-                <input 
-                    type="text" 
-                    value={habit.description || ''} 
-                    onChange={e => setHabit({...habit, description: e.target.value})}
-                    className="w-full p-4 !bg-white border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-primary !text-gray-900 font-medium shadow-sm"
-                    placeholder="Optional..."
-                />
+                <label className="field-label">Note</label>
+                <input type="text" value={habit.description || ''} onChange={e => setHabit({...habit, description: e.target.value})} className="field" placeholder="e.g. 1 tablet after food" />
             </div>
           </div>
 
-          {/* Repeat */}
           <div>
-            <label className="block text-xs font-bold text-gray-500 uppercase mb-2">Repeat</label>
-            <div className="flex justify-between gap-1">
+            <label className="field-label">Repeat</label>
+            <div className="mb-3 flex gap-2">
+              {presets.map(p => (
+                <button key={p.label} type="button" onClick={() => setHabit(prev => ({ ...prev, frequency: p.days }))}
+                  className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${sameDays(habit.frequency, p.days) ? 'bg-primary text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-white/[0.06] dark:text-slate-300'}`}>
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            <div className="grid grid-cols-7 gap-1.5">
                 {days.map((day, idx) => {
                     const isSelected = (habit.frequency || []).includes(idx);
                     return (
-                        <button
-                            type="button"
-                            key={day}
-                            onClick={() => toggleDay(idx)}
-                            className={`w-10 h-10 rounded-full text-xs font-bold flex items-center justify-center transition-all
-                                ${isSelected 
-                                    ? 'bg-primary text-white shadow-md shadow-primary/30' 
-                                    : 'bg-white border border-gray-200 text-gray-400'
-                                }
-                            `}
-                        >
-                            {day.charAt(0)}
+                        <button type="button" key={day} onClick={() => toggleDay(idx)} aria-label={day} aria-pressed={isSelected}
+                            className={`flex h-10 items-center justify-center rounded-xl text-xs font-bold transition-all active:scale-95 ${isSelected
+                              ? 'bg-gradient-to-br from-primary-600 to-secondary text-white shadow-md shadow-primary/30'
+                              : 'border border-slate-200 bg-white text-slate-400 hover:border-slate-300 dark:border-white/10 dark:bg-white/[0.03]'}`}>
+                            {day.slice(0, 2)}
                         </button>
-                    )
+                    );
                 })}
             </div>
           </div>
         </div>
 
-        {/* Footer Actions */}
-        <div className="flex gap-3 pt-4 mt-auto border-t border-gray-100 dark:border-gray-800">
+        <div className="flex gap-3 border-t border-slate-100 px-5 py-4 dark:border-white/[0.06]">
             {habit.id && onDelete && (
-              <button 
-                onClick={() => onDelete(habit.id!)}
-                className="p-4 text-red-500 bg-red-50 dark:bg-red-900/20 rounded-xl hover:bg-red-100 dark:hover:bg-red-900/40"
-              >
-                <Trash2 size={24} />
+              <button onClick={() => onDelete(habit.id!)} aria-label="Delete habit" className="flex items-center justify-center rounded-xl bg-red-50 px-4 text-red-600 transition hover:bg-red-100 dark:bg-red-500/10 dark:text-red-400">
+                <Trash2 size={20} />
               </button>
             )}
-            <button 
-              onClick={handleSave}
-              className="flex-1 bg-primary text-white font-bold py-4 rounded-xl shadow-lg shadow-primary/30 hover:bg-sky-600 transition-all flex items-center justify-center gap-2"
-            >
-              <Check size={24} /> Save Habit
+            <button onClick={handleSave} className="btn-primary flex-1">
+              <Check size={18} strokeWidth={2.5} /> Save habit
             </button>
         </div>
       </div>
     </div>
-    
+
     {showCatManager && (
         <CategoryManager onClose={() => { setShowCatManager(false); loadCategories(); onCategoriesChanged?.(); }} />
     )}

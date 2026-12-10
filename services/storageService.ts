@@ -80,6 +80,7 @@ export const deleteAccount = (userId: string) => {
   localStorage.removeItem(`lc_${userId}_logs`);
   localStorage.removeItem(`lc_${userId}_settings`);
   localStorage.removeItem(`lc_${userId}_categories`);
+  localStorage.removeItem(`lc_${userId}_migrations`);
   
   if (getCurrentUserId() === userId) logoutUser();
 };
@@ -220,6 +221,25 @@ export const getCategories = (): CategoryDef[] => {
         return recheck ? JSON.parse(recheck) : [];
     }
     const cats = JSON.parse(stored) as CategoryDef[];
+    // Migration: add categories introduced after this user's list was created (once only,
+    // so a user who deletes one doesn't get it back).
+    const migKey = getUserKey('migrations');
+    const done: string[] = JSON.parse(safeGet(migKey) || '[]');
+    if (!done.includes('medicine-v1')) {
+        if (!cats.some(c => c.name.toLowerCase() === Category.MEDICINE.toLowerCase())) {
+            const sup = cats.findIndex(c => c.name === Category.SUPPLEMENTS);
+            const at = sup === -1 ? cats.length : sup + 1;
+            cats.splice(at, 0, {
+                id: generateId(),
+                name: Category.MEDICINE,
+                items: (DEFAULT_SUB_ITEMS[Category.MEDICINE] || []).map(name => ({ id: generateId(), name })),
+                isDefault: true,
+                kind: 'simple',
+            });
+            safeSet(key, JSON.stringify(cats));
+        }
+        safeSet(migKey, JSON.stringify([...done, 'medicine-v1']));
+    }
     // Migration: categories saved before `kind` existed get it from their original built-in name.
     let migrated = false;
     cats.forEach(c => {

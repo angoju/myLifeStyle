@@ -1,8 +1,8 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { BarChart2, Home, Settings, Calendar, Bell, Plus, X } from 'lucide-react';
+import { BarChart3, Home, Settings, CalendarDays, Bell, Plus, X, Sparkles, Flame } from 'lucide-react';
 import { Habit, DailyLog, HabitStatus, QuoteResponse, User, CategoryDef } from './types';
-import { getHabits, saveHabits, getTodayLogs, getLogs, saveLog, deleteLog, updateLogValue, getSettings, saveSettings, getCurrentUserId, getUsers, logoutUser, getLocalDate, initCategories, getCategories, getCategoryKind, getHabitStreak } from './services/storageService';
+import { getHabits, saveHabits, getTodayLogs, getLogs, saveLog, deleteLog, updateLogValue, getSettings, saveSettings, getCurrentUserId, getUsers, logoutUser, getLocalDate, initCategories, getCategories, getCategoryKind, getHabitStreak, getOverallStreak } from './services/storageService';
 import { scheduleReminders, clearReminders, showSystemNotification, requestNotificationPermission, registerServiceWorker, msUntilMidnight } from './services/reminderService';
 import { fetchMotivationalQuote } from './services/geminiService';
 import { formatFrequency } from './constants';
@@ -223,57 +223,102 @@ export default function App() {
 
   const activeHabits = getDailyHabits();
   const distinctCompletedHabits = new Set(logs.filter(l => l.status === HabitStatus.COMPLETED).map(l => l.habitId));
-  const progress = activeHabits.length > 0 ? Math.round((distinctCompletedHabits.size / activeHabits.length) * 100) : 0;
+  // Skipped habits don't count against today's progress (same rule as Insights).
+  const activeIds = new Set(activeHabits.map(h => h.id));
+  const skippedToday = new Set(logs.filter(l => l.status === HabitStatus.SKIPPED && activeIds.has(l.habitId) && !distinctCompletedHabits.has(l.habitId)).map(l => l.habitId)).size;
+  const progressBase = activeHabits.length - skippedToday;
+  const progress = progressBase > 0 ? Math.round((distinctCompletedHabits.size / progressBase) * 100) : 0;
 
   if (!currentUser) return <AuthScreen onLogin={checkAuth} />;
 
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  const doneCount = distinctCompletedHabits.size;
+  const overallStreak = getOverallStreak(allLogs);
+  const pendingHabits = activeHabits.filter(h => !logs.some(l => l.habitId === h.id));
+  const nextHabit = pendingHabits.find(h => h.time >= `${String(hour).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`);
+  const ringR = 34, ringC = 2 * Math.PI * ringR;
+
+  const navItems = [
+    { id: 'home', label: 'Today', icon: Home },
+    { id: 'history', label: 'History', icon: CalendarDays },
+    { id: 'dashboard', label: 'Insights', icon: BarChart3 },
+    { id: 'settings', label: 'Settings', icon: Settings },
+  ] as const;
+
+  const openNewHabit = () => { setEditingHabit({}); setIsEditorOpen(true); };
+
   return (
-    <div className={`min-h-[100dvh] flex flex-col bg-gray-50 dark:bg-dark w-full transition-colors duration-300`}>
+    <div className="min-h-[100dvh] flex flex-col bg-slate-50 dark:bg-dark w-full transition-colors duration-300">
       {activeTab === 'home' && (
-        <header className="px-6 pt-12 pb-6 bg-white dark:bg-card shadow-sm z-10 sticky top-0 rounded-b-3xl">
-          <div className="flex justify-between items-center mb-6">
-            <div>
-              <p className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-1">
-                {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
-              </p>
-              <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
-                Hello, {currentUser.name.split(' ')[0]}
-              </h1>
-            </div>
-            <div className="flex items-center gap-3">
-                <div className="relative w-12 h-12 flex items-center justify-center">
-                   <svg className="w-full h-full transform -rotate-90">
-                     <circle cx="24" cy="24" r="20" stroke="currentColor" strokeWidth="4" fill="transparent" className="text-gray-200 dark:text-gray-700" />
-                     <circle cx="24" cy="24" r="20" stroke="currentColor" strokeWidth="4" fill="transparent" strokeDasharray={125} strokeDashoffset={125 - (125 * progress) / 100} className="text-primary transition-all duration-1000 ease-out" />
-                   </svg>
-                   <span className="absolute text-[10px] font-bold text-gray-700 dark:text-white">{progress}%</span>
+        <header className="relative overflow-hidden px-5 pt-12 pb-8 bg-gradient-to-br from-primary-600 via-primary-700 to-secondary text-white rounded-b-[2rem] shadow-lift">
+          <div className="pointer-events-none absolute -top-24 -right-16 h-64 w-64 rounded-full bg-white/10 blur-2xl" />
+          <div className="pointer-events-none absolute -bottom-20 -left-10 h-48 w-48 rounded-full bg-fuchsia-400/20 blur-2xl" />
+          <div className="relative max-w-2xl mx-auto">
+            <div className="flex justify-between items-start gap-4">
+              <div className="min-w-0">
+                <p className="text-white/70 text-xs font-semibold uppercase tracking-widest">
+                  {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
+                </p>
+                <h1 className="mt-1.5 text-[26px] font-bold tracking-tight leading-tight">
+                  {greeting}, {currentUser.name.split(' ')[0]}
+                </h1>
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-xs font-semibold">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 backdrop-blur">
+                    {doneCount}/{progressBase} done{skippedToday > 0 ? ` · ${skippedToday} skipped` : ''}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 backdrop-blur">
+                    <Flame size={13} className="text-amber-300" /> {overallStreak} day streak
+                  </span>
                 </div>
-            </div>
-          </div>
-          {quote && (
-            <div className="bg-gradient-to-r from-indigo-500 to-purple-600 rounded-2xl p-4 text-white shadow-lg shadow-indigo-500/20 mb-2 relative group animate-in slide-in-from-top-4">
-              <button onClick={() => setQuote(null)} className="absolute top-2 right-2 p-1 bg-white/10 hover:bg-white/20 rounded-full transition-all text-white/80 hover:text-white"><X size={14} strokeWidth={2.5} /></button>
-              <div className="flex items-start gap-3">
-                 <div className="p-2 bg-white/20 rounded-lg"><Bell size={16} /></div>
-                 <div className="pr-6"><p className="font-medium text-sm leading-relaxed opacity-95 italic">"{quote.quote}"</p></div>
+              </div>
+              <div className="relative h-20 w-20 shrink-0">
+                <svg viewBox="0 0 80 80" className="h-full w-full -rotate-90">
+                  <circle cx="40" cy="40" r={ringR} stroke="rgba(255,255,255,0.18)" strokeWidth="7" fill="none" />
+                  <circle cx="40" cy="40" r={ringR} stroke="white" strokeWidth="7" fill="none" strokeLinecap="round"
+                    strokeDasharray={ringC} strokeDashoffset={ringC - (ringC * progress) / 100} className="transition-all duration-1000 ease-out" />
+                </svg>
+                <div className="absolute inset-0 flex flex-col items-center justify-center">
+                  <span className="text-lg font-bold leading-none">{progress}%</span>
+                  <span className="text-[9px] font-semibold uppercase tracking-wider text-white/70 mt-0.5">today</span>
+                </div>
               </div>
             </div>
-          )}
+            {quote && (
+              <div className="mt-6 flex items-start gap-3 rounded-2xl bg-white/10 p-4 ring-1 ring-white/15 backdrop-blur">
+                <Sparkles size={16} className="mt-0.5 shrink-0 text-amber-200" />
+                <p className="flex-1 text-sm leading-relaxed text-white/90">
+                  "{quote.quote}"{quote.author && <span className="block mt-1 text-xs font-semibold text-white/60 not-italic">— {quote.author}</span>}
+                </p>
+                <button onClick={() => setQuote(null)} aria-label="Dismiss quote" className="rounded-full p-1 text-white/60 hover:bg-white/10 hover:text-white"><X size={14} /></button>
+              </div>
+            )}
+          </div>
         </header>
       )}
 
-      <main className="flex-1 px-4 py-6 overflow-y-auto w-full max-w-2xl mx-auto pb-32">
+      <main className="flex-1 px-4 sm:px-6 py-6 overflow-y-auto w-full max-w-2xl mx-auto pb-32">
         {activeTab === 'home' && (
            <div className="space-y-4 h-full">
               {activeHabits.length > 0 ? (
                 <>
-                    <div className="flex justify-between items-center px-2">
-                        <h2 className="text-lg font-bold text-gray-900 dark:text-white">Today's Routine</h2>
-                        <button onClick={() => { setEditingHabit({}); setIsEditorOpen(true); }} className="w-8 h-8 bg-primary/10 text-primary rounded-full flex items-center justify-center hover:bg-primary/20 transition-colors active:scale-95">
-                        <Plus size={18} strokeWidth={2.5} />
+                    {nextHabit && (
+                      <div className="surface flex items-center gap-3 px-4 py-3">
+                        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary-50 text-primary dark:bg-primary/15 dark:text-primary-400"><Bell size={16} /></div>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Up next</p>
+                          <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">{nextHabit.title}</p>
+                        </div>
+                        <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold tabular-nums text-slate-600 dark:bg-white/[0.06] dark:text-slate-300">{nextHabit.time}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between items-center px-1 pt-2">
+                        <h2 className="section-title">Today's routine</h2>
+                        <button onClick={openNewHabit} className="inline-flex items-center gap-1.5 rounded-full bg-primary-50 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary-100 dark:bg-primary/15 dark:text-primary-400 transition active:scale-95">
+                          <Plus size={14} strokeWidth={2.5} /> New habit
                         </button>
                     </div>
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                         {activeHabits.map(habit => {
                         const habitLogs = logs.filter(l => l.habitId === habit.id && l.status === HabitStatus.COMPLETED);
                         const totalValue = habitLogs.reduce((sum, l) => sum + (l.value || 0), 0);
@@ -285,11 +330,11 @@ export default function App() {
                     </div>
                 </>
               ) : (
-                 <div className="flex flex-col items-center justify-center h-[50vh] animate-in fade-in zoom-in duration-300">
-                    <p className="text-lg font-bold text-gray-400 dark:text-gray-500 mb-6 text-center">Add your daily routine</p>
-                    <button onClick={() => { setEditingHabit({}); setIsEditorOpen(true); }} className="w-20 h-20 bg-primary text-white rounded-full flex items-center justify-center shadow-2xl shadow-primary/40 hover:bg-sky-600 transition-all hover:scale-105 active:scale-95">
-                        <Plus size={40} strokeWidth={2.5} />
-                    </button>
+                 <div className="surface flex flex-col items-center justify-center text-center px-6 py-14 mt-2 animate-in fade-in zoom-in duration-300">
+                    <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-primary-50 text-primary dark:bg-primary/15 dark:text-primary-400 mb-5"><Sparkles size={28} /></div>
+                    <h2 className="text-lg font-bold text-slate-900 dark:text-white">Build your daily routine</h2>
+                    <p className="mt-1.5 max-w-xs text-sm text-slate-500 dark:text-slate-400">Add the habits you want to keep. We'll remind you at the right time and track your streaks.</p>
+                    <button onClick={openNewHabit} className="btn-primary mt-6"><Plus size={18} strokeWidth={2.5} /> Add your first habit</button>
                  </div>
               )}
            </div>
@@ -297,7 +342,7 @@ export default function App() {
         {activeTab === 'dashboard' && <Dashboard habits={habits} categories={categories} />}
         {activeTab === 'history' && <HistoryScreen habits={habits} />}
         {activeTab === 'settings' && (
-            <SettingsScreen 
+            <SettingsScreen
                 user={currentUser} habits={habits} darkMode={darkMode} onToggleTheme={toggleTheme} onLogout={handleLogout}
                 notificationsOn={notificationsOn} onToggleNotifications={toggleNotifications} onTestReminder={sendTestReminder}
                 onCategoriesChanged={refreshHabits}
@@ -306,31 +351,32 @@ export default function App() {
         )}
       </main>
 
-      <nav className="fixed bottom-0 left-0 right-0 bg-white dark:bg-card border-t border-gray-100 dark:border-gray-800 px-6 py-4 z-30 pb-safe shadow-[0_-5px_15px_rgba(0,0,0,0.02)]">
-        <div className="flex justify-between items-center max-w-md mx-auto">
-            {['home', 'history', 'dashboard', 'settings'].map((tab) => (
-                <button key={tab} onClick={() => setActiveTab(tab as any)} className={`flex flex-col items-center gap-1.5 transition-all ${activeTab === tab ? 'text-primary scale-105' : 'text-gray-400'}`}>
-                    {tab === 'home' && <Home size={24} strokeWidth={activeTab === tab ? 2.5 : 2} />}
-                    {tab === 'history' && <Calendar size={24} strokeWidth={activeTab === tab ? 2.5 : 2} />}
-                    {tab === 'dashboard' && <BarChart2 size={24} strokeWidth={activeTab === tab ? 2.5 : 2} />}
-                    {tab === 'settings' && <Settings size={24} strokeWidth={activeTab === tab ? 2.5 : 2} />}
-                    <span className="text-[10px] font-bold capitalize">{tab === 'dashboard' ? 'Stats' : tab}</span>
-                </button>
-            ))}
+      <nav className="fixed bottom-0 inset-x-0 z-30 px-4 pb-[max(env(safe-area-inset-bottom),12px)] pointer-events-none">
+        <div className="pointer-events-auto mx-auto flex max-w-md items-center justify-between rounded-2xl border border-slate-200/70 bg-white/85 p-1.5 shadow-[0_8px_30px_-8px_rgba(15,23,42,0.25)] backdrop-blur-xl dark:border-white/[0.08] dark:bg-card/85">
+            {navItems.map(({ id, label, icon: Icon }) => {
+                const active = activeTab === id;
+                return (
+                  <button key={id} onClick={() => setActiveTab(id)} aria-label={label}
+                    className={`flex flex-1 flex-col items-center gap-1 rounded-xl py-2 transition-all ${active ? 'bg-primary-50 text-primary dark:bg-primary/15 dark:text-primary-400' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'}`}>
+                    <Icon size={20} strokeWidth={active ? 2.4 : 2} />
+                    <span className="text-[10px] font-semibold">{label}</span>
+                  </button>
+                );
+            })}
         </div>
       </nav>
 
       {isEditorOpen && <HabitEditor initialHabit={editingHabit} onSave={saveHabit} onDelete={deleteHabit} onClose={() => setIsEditorOpen(false)} onCategoriesChanged={refreshHabits} />}
 
       {reminderBanner && (
-        <div className="fixed top-4 left-4 right-4 z-[70] max-w-md mx-auto bg-white dark:bg-card border border-primary/30 rounded-2xl shadow-2xl p-4 flex items-center gap-3 animate-in slide-in-from-top-4">
-          <div className="p-2 bg-primary/10 text-primary rounded-xl"><Bell size={18} /></div>
+        <div className="fixed top-4 left-4 right-4 z-[70] max-w-md mx-auto surface !rounded-2xl !shadow-2xl p-4 flex items-center gap-3 animate-in slide-in-from-top-4">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-primary-600 to-secondary text-white"><Bell size={18} /></div>
           <div className="flex-1 min-w-0">
-            <p className="text-sm font-bold text-gray-900 dark:text-white truncate">Time for {reminderBanner.title}</p>
-            <p className="text-xs text-gray-500 dark:text-gray-400 truncate">{reminderBanner.description || (reminderBanner.time ? `Scheduled at ${reminderBanner.time}` : 'Reminder')}</p>
+            <p className="text-sm font-bold text-slate-900 dark:text-white truncate">Time for {reminderBanner.title}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{reminderBanner.description || (reminderBanner.time ? `Scheduled at ${reminderBanner.time}` : 'Reminder')}</p>
           </div>
-          <button onClick={() => { setReminderBanner(null); setActiveTab('home'); }} className="text-xs font-bold text-primary px-2 py-1">View</button>
-          <button onClick={() => setReminderBanner(null)} className="text-gray-400 p-1"><X size={16} /></button>
+          <button onClick={() => { setReminderBanner(null); setActiveTab('home'); }} className="text-xs font-bold text-primary dark:text-primary-400 px-2 py-1">View</button>
+          <button onClick={() => setReminderBanner(null)} aria-label="Dismiss" className="icon-btn !h-7 !w-7"><X size={16} /></button>
         </div>
       )}
     </div>

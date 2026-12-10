@@ -2,7 +2,8 @@
 import React, { useState } from 'react';
 import { getNotificationPermission } from '../services/reminderService';
 import { User, Habit } from '../types';
-import { Bell, Moon, LogOut, ChevronRight, Edit2, Plus, UserX, Layers } from 'lucide-react';
+import { Bell, Moon, LogOut, ChevronRight, Plus, UserX, Layers, Upload, ListChecks } from 'lucide-react';
+import ImportDialog from './ImportDialog';
 import { deleteAccount } from '../services/storageService';
 import { formatFrequency } from '../constants';
 import CategoryManager from './CategoryManager';
@@ -22,6 +23,7 @@ interface SettingsScreenProps {
 
 const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, darkMode, onToggleTheme, onLogout, onOpenEditor, notificationsOn, onToggleNotifications, onTestReminder, onCategoriesChanged }) => {
   const [showCatManager, setShowCatManager] = useState(false);
+  const [showImport, setShowImport] = useState(false);
   const permission = getNotificationPermission();
   const permissionNote =
     permission === 'unsupported' ? 'This browser has no system notifications; reminders show inside the app. On iPhone, add the app to your Home Screen.'
@@ -35,104 +37,111 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, darkMode,
     }
   };
 
+  const Toggle = ({ checked, onChange, label }: { checked: boolean; onChange: () => void; label: string }) => (
+    <button type="button" role="switch" aria-checked={checked} aria-label={label} onClick={onChange}
+      className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${checked ? 'bg-primary' : 'bg-slate-200 dark:bg-white/10'}`}>
+      <span className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${checked ? 'translate-x-6' : 'translate-x-1'}`} />
+    </button>
+  );
+
   return (
     <div className="space-y-6 pb-24">
-      <h1 className="text-2xl font-bold text-gray-900 dark:text-white px-2">Settings</h1>
+      <div className="px-1 pt-6">
+        <h1 className="page-title">Settings</h1>
+      </div>
 
       {/* Profile */}
-      <div className="bg-white dark:bg-card rounded-2xl p-4 shadow-sm border border-gray-100 dark:border-gray-800">
-        <div className="flex items-center gap-4 mb-4">
-          <div className="w-16 h-16 rounded-full bg-gradient-to-tr from-primary to-purple-500 flex items-center justify-center text-white text-2xl font-bold">
-            {user.name.charAt(0).toUpperCase()}
-          </div>
-          <div>
-            <h3 className="font-bold text-lg dark:text-white">{user.name}</h3>
-            <p className="text-sm text-gray-500 dark:text-gray-400">{user.email}</p>
-          </div>
+      <div className="surface flex items-center gap-4 p-4">
+        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-primary-600 to-secondary text-xl font-bold text-white shadow-lift">
+          {user.name.charAt(0).toUpperCase()}
+        </div>
+        <div className="min-w-0">
+          <h3 className="truncate text-base font-semibold text-slate-900 dark:text-white">{user.name}</h3>
+          <p className="truncate text-sm text-slate-500 dark:text-slate-400">{user.email}</p>
         </div>
       </div>
 
-      {/* Management */}
-      <div className="bg-white dark:bg-card rounded-2xl p-4 shadow-sm border border-gray-100 dark:border-gray-800">
-        <div className="flex justify-between items-center mb-4">
-          <h3 className="font-bold text-gray-900 dark:text-white flex items-center gap-2">
-            <Edit2 size={18} /> Manage Habits
-          </h3>
-          <div className="flex gap-2">
-             <button 
-                onClick={() => setShowCatManager(true)}
-                className="p-2 bg-gray-100 dark:bg-slate-700 text-gray-600 dark:text-gray-300 rounded-lg hover:bg-gray-200 transition-colors"
-                title="Manage Categories"
-            >
-                <Layers size={18} />
-            </button>
-            <button 
-                onClick={() => onOpenEditor()}
-                className="p-2 bg-primary/10 text-primary rounded-lg hover:bg-primary/20 transition-colors"
-                title="New Habit"
-            >
-                <Plus size={18} />
-            </button>
-          </div>
+      {/* Habits */}
+      <section>
+        <div className="mb-2 flex items-center justify-between px-1">
+          <h2 className="section-title">Habits</h2>
+          <span className="text-xs text-slate-400">{habits.length} total</span>
         </div>
-        <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-          {[...habits].sort((a, b) => a.time.localeCompare(b.time)).map(h => (
-            <div key={h.id} onClick={() => onOpenEditor(h)} className="flex items-center justify-between p-3 bg-gray-50 dark:bg-slate-800 rounded-xl hover:bg-gray-100 dark:hover:bg-slate-700 transition-colors cursor-pointer">
-              <div className="flex items-center gap-3">
-                <span className="text-xs font-bold text-gray-400 w-10">{h.time}</span>
-                <div className="flex flex-col">
-                    <span className="text-sm font-medium dark:text-gray-200">{h.title}</span>
-                    <span className="text-[10px] text-gray-400 font-medium">{formatFrequency(h.frequency)}</span>
-                </div>
-              </div>
-              <ChevronRight size={16} className="text-gray-400" />
+        <div className="surface overflow-hidden">
+          <div className="grid grid-cols-3 divide-x divide-slate-100 border-b border-slate-100 dark:divide-white/[0.06] dark:border-white/[0.06]">
+            {[
+              { label: 'New habit', icon: Plus, onClick: () => onOpenEditor() },
+              { label: 'Categories', icon: Layers, onClick: () => setShowCatManager(true) },
+              { label: 'Import file', icon: Upload, onClick: () => setShowImport(true) },
+            ].map(({ label, icon: Icon, onClick }) => (
+              <button key={label} onClick={onClick} className="flex flex-col items-center gap-1.5 py-3.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-white/[0.03]">
+                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary-50 text-primary dark:bg-primary/15 dark:text-primary-400"><Icon size={16} /></span>
+                {label}
+              </button>
+            ))}
+          </div>
+          {habits.length === 0 ? (
+            <div className="flex flex-col items-center px-6 py-8 text-center">
+              <ListChecks size={22} className="mb-2 text-slate-300" />
+              <p className="text-sm text-slate-400">No habits yet. Add one or import a CSV/Excel file.</p>
             </div>
-          ))}
+          ) : (
+            <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto dark:divide-white/[0.06]">
+              {[...habits].sort((a, b) => a.time.localeCompare(b.time)).map(h => (
+                <li key={h.id}>
+                  <button onClick={() => onOpenEditor(h)} className="flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-slate-50 dark:hover:bg-white/[0.03]">
+                    <span className="w-12 shrink-0 rounded-md bg-slate-100 py-1 text-center text-[11px] font-bold tabular-nums text-slate-600 dark:bg-white/[0.06] dark:text-slate-300">{h.time}</span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">{h.title}</p>
+                      <p className="truncate text-xs text-slate-400">{h.category} · {formatFrequency(h.frequency)}</p>
+                    </div>
+                    <ChevronRight size={16} className="text-slate-300 dark:text-slate-600" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
-      </div>
+      </section>
 
-      {/* App Settings */}
-      <div className="bg-white dark:bg-card rounded-2xl overflow-hidden shadow-sm border border-gray-100 dark:border-gray-800">
-        <div className="p-4 flex items-center justify-between border-b border-gray-100 dark:border-gray-800">
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-indigo-100 dark:bg-indigo-900/30 text-indigo-600 rounded-lg"><Bell size={20} /></div>
-            <div className="flex flex-col">
-              <span className="font-medium dark:text-gray-200">Reminders</span>
-              <span className="text-[11px] text-gray-400 leading-snug max-w-[220px]">{permissionNote}</span>
+      {/* Preferences */}
+      <section>
+        <h2 className="section-title mb-2 px-1">Preferences</h2>
+        <div className="surface divide-y divide-slate-100 dark:divide-white/[0.06]">
+          <div className="flex items-start gap-3 p-4">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary-50 text-primary dark:bg-primary/15 dark:text-primary-400"><Bell size={18} /></div>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-slate-900 dark:text-white">Reminders</p>
+              <p className="mt-0.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{permissionNote}</p>
               {notificationsOn && (
-                <button onClick={onTestReminder} className="text-xs font-bold text-primary text-left mt-1">Send a test reminder</button>
+                <button onClick={onTestReminder} className="mt-2 text-xs font-semibold text-primary hover:underline dark:text-primary-400">Send a test reminder</button>
               )}
             </div>
+            <Toggle checked={notificationsOn} onChange={onToggleNotifications} label="Reminders" />
           </div>
-          <label className="relative inline-flex items-center cursor-pointer">
-            <input type="checkbox" checked={notificationsOn} onChange={onToggleNotifications} className="sr-only peer" />
-            <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-success"></div>
-          </label>
-        </div>
-        
-        <div className="p-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-yellow-100 dark:bg-yellow-900/30 text-yellow-600 rounded-lg"><Moon size={20} /></div>
-            <span className="font-medium dark:text-gray-200">Dark Mode</span>
+          <div className="flex items-center gap-3 p-4">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400"><Moon size={18} /></div>
+            <p className="flex-1 text-sm font-semibold text-slate-900 dark:text-white">Dark mode</p>
+            <Toggle checked={darkMode} onChange={onToggleTheme} label="Dark mode" />
           </div>
-          <label className="relative inline-flex items-center cursor-pointer">
-            <input type="checkbox" checked={darkMode} onChange={onToggleTheme} className="sr-only peer" />
-            <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-success"></div>
-          </label>
         </div>
-      </div>
+      </section>
 
-      {/* Danger Zone */}
-      <div className="space-y-3 pt-4">
-        <button onClick={onLogout} className="w-full p-4 bg-white dark:bg-card text-gray-700 dark:text-gray-300 font-semibold rounded-2xl flex items-center justify-center gap-2 hover:bg-gray-50 dark:hover:bg-slate-800 transition-colors">
-          <LogOut size={20} /> Log Out
-        </button>
-        <button onClick={handleDeleteAccount} className="w-full p-4 text-red-500 font-semibold rounded-2xl flex items-center justify-center gap-2 hover:bg-red-50 dark:hover:bg-red-900/10 transition-colors text-sm">
-          <UserX size={16} /> Delete Account
-        </button>
-      </div>
+      {/* Account */}
+      <section>
+        <h2 className="section-title mb-2 px-1">Account</h2>
+        <div className="surface divide-y divide-slate-100 overflow-hidden dark:divide-white/[0.06]">
+          <button onClick={onLogout} className="flex w-full items-center gap-3 p-4 text-left text-sm font-semibold text-slate-700 transition hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-white/[0.03]">
+            <LogOut size={18} className="text-slate-400" /> Log out
+          </button>
+          <button onClick={handleDeleteAccount} className="flex w-full items-center gap-3 p-4 text-left text-sm font-semibold text-red-600 transition hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-500/5">
+            <UserX size={18} /> Delete account
+          </button>
+        </div>
+      </section>
 
       {showCatManager && <CategoryManager onClose={() => { setShowCatManager(false); onCategoriesChanged(); }} />}
+      {showImport && <ImportDialog onClose={() => setShowImport(false)} onImported={onCategoriesChanged} />}
     </div>
   );
 };
