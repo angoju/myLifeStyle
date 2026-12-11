@@ -5,6 +5,25 @@ import { Habit } from '../types';
 import { getCategories, addSubItem, getCategoryIdByName, initCategories } from '../services/storageService';
 import CategoryManager from './CategoryManager';
 
+// A note hint that fits what is being added, matched on the habit name first, then the category.
+const NOTE_HINTS: [RegExp, string][] = [
+  [/medic|tablet|pill|capsule|mg\b|syrup|vitamin|dose/i, 'e.g. 1 tablet after food'],
+  [/yoga|stretch|surya|asana|pranayam/i, 'e.g. 20 min, sun salutations'],
+  [/meditat|mindful|breath/i, 'e.g. 10 min guided breathing'],
+  [/walk|run|jog|cycl|swim|cardio|step/i, 'e.g. 30 min or 5 km'],
+  [/push|pull|squat|gym|workout|exercise|plank|fitness|strength/i, 'e.g. 3 sets of 15'],
+  [/water|drink|hydrat/i, 'e.g. 8 glasses through the day'],
+  [/read|book|study|learn/i, 'e.g. 20 pages or 30 min'],
+  [/sleep|bed|nap/i, 'e.g. lights off by 10:30'],
+  [/breakfast|lunch|dinner|meal|diet|food|eat|fruit/i, 'e.g. oats with fruit, no sugar'],
+  [/journal|gratitude|write|diary/i, 'e.g. 3 things I am grateful for'],
+  [/morning|routine/i, 'e.g. right after waking up'],
+  [/evening|night/i, 'e.g. before dinner'],
+  [/work|office|focus|deep/i, 'e.g. 2 focused hours, phone away'],
+];
+const notePlaceholder = (category: string, title: string) =>
+  (NOTE_HINTS.find(([re]) => re.test(title)) || NOTE_HINTS.find(([re]) => re.test(category)))?.[1] || 'e.g. how much, how long, or any detail';
+
 interface HabitEditorProps {
   initialHabit: Partial<Habit>;
   onSave: (habit: Partial<Habit>, addAnother?: boolean) => void;
@@ -199,7 +218,7 @@ const HabitEditor: React.FC<HabitEditorProps> = ({ initialHabit, onSave, onDelet
             </div>
             <div>
                 <label className="field-label">Note</label>
-                <input type="text" value={habit.description || ''} onChange={e => setHabit({...habit, description: e.target.value})} className="field" placeholder="e.g. 1 tablet after food" />
+                <input type="text" value={habit.description || ''} onChange={e => setHabit({...habit, description: e.target.value})} className="field" placeholder={notePlaceholder(habit.category || '', searchQuery)} />
             </div>
           </div>
 
