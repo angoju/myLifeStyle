@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "deploy": "vite build && wrangler pages deploy dist --project-name mylifestyle --branch main"
+    "deploy": "vite build && wrangler deploy"
   },
   "dependencies": {
     "@google/genai": "^1.30.0",
