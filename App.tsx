@@ -330,12 +330,13 @@ export default function App() {
   };
 
   const activeHabits = getDailyHabits();
-  const distinctCompletedHabits = new Set(logs.filter(l => l.status === HabitStatus.COMPLETED).map(l => l.habitId));
-  // Skipped habits don't count against today's progress (same rule as Insights).
+  // Only today's habits count: logs of deleted or not-scheduled habits would push "done" past the total.
   const activeIds = new Set(activeHabits.map(h => h.id));
+  const distinctCompletedHabits = new Set(logs.filter(l => l.status === HabitStatus.COMPLETED && activeIds.has(l.habitId)).map(l => l.habitId));
+  // Skipped habits don't count against today's progress (same rule as Insights).
   const skippedToday = new Set(logs.filter(l => l.status === HabitStatus.SKIPPED && activeIds.has(l.habitId) && !distinctCompletedHabits.has(l.habitId)).map(l => l.habitId)).size;
   const progressBase = activeHabits.length - skippedToday;
-  const progress = progressBase > 0 ? Math.round((distinctCompletedHabits.size / progressBase) * 100) : 0;
+  const progress = progressBase > 0 ? Math.min(100, Math.round((distinctCompletedHabits.size / progressBase) * 100)) : 0;
 
   if (recovering) return <AuthScreen initialView="reset" onPasswordUpdated={() => { setRecovering(false); alert('Password updated.'); }} />;
   if (!authReady) {
@@ -358,6 +359,23 @@ export default function App() {
   const nowHHMM = `${String(hour).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`;
   const minutesOf = (t: string) => parseInt(t.slice(0, 2), 10) * 60 + parseInt(t.slice(3, 5), 10);
   const isOverdue = (h: Habit) => minutesOf(nowHHMM) - minutesOf(h.time) >= 30;
+  // Header reads by what the person actually tracks today: medicines as doses taken, others as done.
+  const isDoneToday = (h: Habit) => distinctCompletedHabits.has(h.id);
+  const isSkippedToday = (h: Habit) => !isDoneToday(h) && logs.some(l => l.habitId === h.id && l.status === HabitStatus.SKIPPED);
+  const todayMeds = activeHabits.filter(isMedicineHabit);
+  const todayOther = activeHabits.filter(h => !isMedicineHabit(h));
+  const countLine = (list: Habit[], noun: string, verb: string) => {
+    const counted = list.filter(h => !isSkippedToday(h));
+    const done = counted.filter(isDoneToday).length;
+    if (counted.length === 0) return `All ${noun} skipped`;
+    if (done === counted.length) return `All ${counted.length} ${noun} ${verb}`;
+    return `${done} of ${counted.length} ${noun} ${verb}`;
+  };
+  const headerChips: { key: string; icon?: React.ReactNode; text: string }[] = [];
+  if (todayMeds.length) headerChips.push({ key: 'meds', icon: <Pill size={13} className="text-rose-200" />, text: countLine(todayMeds, todayMeds.length === 1 ? 'medicine' : 'medicines', 'taken') });
+  if (todayOther.length) headerChips.push({ key: 'other', icon: <CheckCheck size={13} className="text-emerald-200" />, text: countLine(todayOther, todayOther.length === 1 ? 'habit' : 'habits', 'done') });
+  if (skippedToday > 0) headerChips.push({ key: 'skip', text: `${skippedToday} skipped` });
+  const ringLabel = todayMeds.length && !todayOther.length ? 'taken' : 'done';
   const doneAtOf = (h: Habit) => logs.filter(l => l.habitId === h.id && l.status === HabitStatus.COMPLETED).reduce((m, l) => Math.min(m, l.timestamp), Infinity);
   const statusOfHabit = (h: Habit) => {
     const done = logs.some(l => l.habitId === h.id && l.status === HabitStatus.COMPLETED);
@@ -413,9 +431,11 @@ export default function App() {
                   {greeting}, {currentUser.name.split(' ')[0]}
                 </h1>
                 <div className="mt-3 flex flex-wrap items-center gap-2 text-xs font-semibold">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 backdrop-blur">
-                    {doneCount}/{progressBase} done{skippedToday > 0 ? ` · ${skippedToday} skipped` : ''}
-                  </span>
+                  {headerChips.map(c => (
+                    <span key={c.key} className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 backdrop-blur">
+                      {c.icon}{c.text}
+                    </span>
+                  ))}
                   {overallStreak !== null && (
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 backdrop-blur">
                       <Flame size={13} className="text-amber-300" /> {overallStreak} day streak
@@ -423,7 +443,7 @@ export default function App() {
                   )}
                   {medAdherence && (
                     <span title={`${medAdherence.taken} of ${medAdherence.due} doses taken in the last 7 days`} className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 backdrop-blur">
-                      <Pill size={13} className="text-rose-200" /> Medicines {medAdherence.pct}% this week
+                      <Pill size={13} className="text-rose-200" /> This week {medAdherence.pct}% of doses
                     </span>
                   )}
                 </div>
@@ -436,7 +456,7 @@ export default function App() {
                 </svg>
                 <div className="absolute inset-0 flex flex-col items-center justify-center">
                   <span className="text-lg font-bold leading-none">{progress}%</span>
-                  <span className="text-[9px] font-semibold uppercase tracking-wider text-white/70 mt-0.5">today</span>
+                  <span className="text-[9px] font-semibold uppercase tracking-wider text-white/70 mt-0.5">{ringLabel}</span>
                 </div>
               </div>
             </div>
