@@ -456,3 +456,41 @@ export const getBestStreak = (logs: DailyLog[]): number => {
     }
     return best;
 };
+
+// Medicines are tracked by doses taken, not streaks.
+export const isMedicineHabit = (habit: Pick<Habit, 'category'>): boolean => /medic/i.test(habit.category || '');
+
+// Share of medicine doses taken over the last `days` days (today counts only doses whose
+// time has passed or that are already taken). Counting starts at the first day a medicine
+// was logged, so newly added medicines don't show as missed for the days before.
+export const getMedicineAdherence = (habits: Habit[], logs: DailyLog[], days = 7, now = new Date()) => {
+    const meds = habits.filter(h => h.enabled !== false && isMedicineHabit(h));
+    if (meds.length === 0) return null;
+    const ids = new Set(meds.map(h => h.id));
+    const medLogs = logs.filter(l => ids.has(l.habitId));
+    const firstDate = medLogs.map(l => l.date).sort()[0];
+    if (!firstDate) return null;
+    const done = new Set(medLogs.filter(l => l.status === HabitStatus.COMPLETED).map(l => `${l.habitId}|${l.date}`));
+    const skipped = new Set(medLogs.filter(l => l.status === HabitStatus.SKIPPED).map(l => `${l.habitId}|${l.date}`));
+    const nowHHMM = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    let due = 0, taken = 0;
+    for (let i = 0; i < days; i++) {
+        const d = daysAgo(i);
+        const ds = toLocalDateString(d);
+        if (ds < firstDate) break;
+        for (const h of meds) {
+            if (h.frequency && h.frequency.length > 0 && !h.frequency.includes(d.getDay())) continue;
+            const key = `${h.id}|${ds}`;
+            if (skipped.has(key)) continue;
+            const isDone = done.has(key);
+            if (i === 0 && !isDone && h.time > nowHHMM) continue; // later today
+            due++;
+            if (isDone) taken++;
+        }
+    }
+    return due ? { taken, due, pct: Math.round((taken / due) * 100) } : null;
+};
+
+// Like getOverallStreak, but only counting the given habits.
+export const getStreakFor = (habitIds: Set<string>, logs: DailyLog[]): number =>
+    getOverallStreak(logs.filter(l => habitIds.has(l.habitId)));

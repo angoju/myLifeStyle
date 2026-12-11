@@ -11,6 +11,10 @@ interface HabitRowProps {
   logs?: DailyLog[];
   loggedValue?: number;
   index: number;
+  isMedicine?: boolean;
+  doneAt?: number;      // when it was marked done today
+  overdue?: boolean;    // its time has passed and it isn't done
+  timeBadge?: string;   // single habit in its tile: show the time where the icon goes
   onAction: (id: string, status: HabitStatus, value?: number) => void;
   onUpdateLog?: (logId: string, newValue: number) => void;
   onDeleteLog?: (habitId: string, logId: string) => void;
@@ -19,7 +23,7 @@ interface HabitRowProps {
 const SPARK_COLORS = ['#10b981', '#6366f1', '#f59e0b', '#ec4899', '#06b6d4', '#22c55e', '#8b5cf6', '#f97316'];
 
 // Animated round "Done" button: fills green, draws the check and throws a few sparks.
-const DoneButton: React.FC<{ done: boolean; celebrate: boolean; label: string; onClick: () => void }> = ({ done, celebrate, label, onClick }) => (
+const DoneButton: React.FC<{ done: boolean; celebrate: boolean; alert?: boolean; label: string; onClick: () => void }> = ({ done, celebrate, alert, label, onClick }) => (
   <button
     onClick={onClick}
     aria-label={label}
@@ -27,7 +31,7 @@ const DoneButton: React.FC<{ done: boolean; celebrate: boolean; label: string; o
     className={`relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-colors duration-300 active:scale-90 ${
       done
         ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/30'
-        : 'border-2 border-slate-300 bg-white text-transparent hover:border-primary-400 hover:text-primary-400/60 dark:border-white/20 dark:bg-white/[0.03]'
+        : `border-2 ${alert ? 'border-rose-400 dark:border-rose-400/70' : 'border-slate-300 dark:border-white/20'} bg-white text-transparent hover:border-primary-400 hover:text-primary-400/60 dark:bg-white/[0.03]`
     } ${celebrate ? 'done-pop' : ''}`}
   >
     {celebrate && (
@@ -45,7 +49,7 @@ const DoneButton: React.FC<{ done: boolean; celebrate: boolean; label: string; o
   </button>
 );
 
-const HabitRow: React.FC<HabitRowProps> = ({ habit, kind = 'simple' as CategoryKind, streak = 0, status, logs = [], loggedValue = 0, index, onAction, onUpdateLog, onDeleteLog }) => {
+const HabitRow: React.FC<HabitRowProps> = ({ habit, kind = 'simple' as CategoryKind, streak = 0, status, logs = [], loggedValue = 0, index, isMedicine = false, doneAt, overdue = false, timeBadge, onAction, onUpdateLog, onDeleteLog }) => {
   const [celebrate, setCelebrate] = useState(false);
   const [showInput, setShowInput] = useState(false);
   const [showSessions, setShowSessions] = useState(false);
@@ -139,9 +143,15 @@ const HabitRow: React.FC<HabitRowProps> = ({ habit, kind = 'simple' as CategoryK
     <li className="row-in" style={{ animationDelay: `${Math.min(index, 12) * 25}ms` }}>
       <div className={`min-w-0 rounded-xl transition-colors duration-500 ${tone} ${celebrate ? 'row-glow' : ''}`}>
         <div className="flex items-center gap-3 p-2.5 pl-3">
-          <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors duration-300 ${isCompleted ? 'bg-emerald-100 dark:bg-emerald-500/15' : 'bg-slate-100 dark:bg-white/[0.06]'} ${isSkipped ? 'opacity-50' : ''}`}>
+          {timeBadge ? (
+            <div className={`flex h-11 min-w-[3.25rem] shrink-0 flex-col items-center justify-center rounded-xl px-2 transition-colors duration-500 ${isCompleted ? 'bg-emerald-500 text-white' : overdue ? 'bg-rose-50 text-rose-600 dark:bg-rose-500/10 dark:text-rose-400' : 'bg-primary-50 text-primary dark:bg-primary/15 dark:text-primary-400'}`}>
+              <span className="text-[13px] font-bold tabular-nums leading-none">{timeBadge}</span>
+            </div>
+          ) : (
+            <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors duration-300 ${isCompleted ? 'bg-emerald-100 dark:bg-emerald-500/15' : 'bg-slate-100 dark:bg-white/[0.06]'} ${isSkipped ? 'opacity-50' : ''}`}>
             {getHabitIcon(habit.title, habit.category, kind)}
-          </div>
+            </div>
+          )}
 
           <div className={`min-w-0 flex-1 ${isSkipped ? 'opacity-60' : ''}`}>
             <h3 className={`line-clamp-2 break-words text-[15px] font-semibold leading-tight transition-colors duration-300 ${isCompleted ? 'text-slate-500 dark:text-slate-400' : 'text-slate-900 dark:text-white'} ${isSkipped ? 'line-through decoration-slate-400' : ''}`}>{habit.title}</h3>
@@ -154,7 +164,13 @@ const HabitRow: React.FC<HabitRowProps> = ({ habit, kind = 'simple' as CategoryK
                   {formatDuration(loggedValue)} <Edit2 size={9} />
                 </button>
               )}
-              {streak > 0 && <span className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-orange-500"><Flame size={11} strokeWidth={2.5} />{streak}</span>}
+              {isCompleted && doneAt && (
+                <span className="shrink-0 font-semibold text-emerald-600 dark:text-emerald-400">{isMedicine ? 'Taken' : 'Done'} at {new Date(doneAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })}</span>
+              )}
+              {!isCompleted && !isSkipped && overdue && (
+                <span className={`shrink-0 font-semibold ${isMedicine ? 'text-rose-600 dark:text-rose-400' : 'text-amber-600 dark:text-amber-400'}`}>{isMedicine ? 'Missed' : 'Overdue'} · due {habit.time}</span>
+              )}
+              {!isMedicine && streak > 0 && <span className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-orange-500"><Flame size={11} strokeWidth={2.5} />{streak}</span>}
             </div>
           </div>
 
@@ -170,7 +186,7 @@ const HabitRow: React.FC<HabitRowProps> = ({ habit, kind = 'simple' as CategoryK
                   <span className={`flex h-11 w-11 items-center justify-center rounded-full bg-emerald-500 text-white shadow-md shadow-emerald-500/30 ${celebrate ? 'done-pop' : ''}`}><Plus size={20} strokeWidth={3} /></span>
                 </button>
               ) : (
-                <DoneButton done={isCompleted} celebrate={celebrate} label={isCompleted ? `Undo ${habit.title}` : `Mark ${habit.title} done`} onClick={handleDoneTap} />
+                <DoneButton done={isCompleted} celebrate={celebrate} alert={overdue && isMedicine} label={isCompleted ? `Undo ${habit.title}` : `Mark ${habit.title} done`} onClick={handleDoneTap} />
               )}
             </>
           )}

@@ -3,7 +3,7 @@ import React, { useMemo } from 'react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, PieChart, Pie, CartesianGrid } from 'recharts';
 import { Target, Flame, Trophy, CheckCircle2 } from 'lucide-react';
 import { Habit, HabitStatus, CategoryDef } from '../types';
-import { getLogs, getLocalDate, getCategoryKind, getHabitStreak, getOverallStreak, getBestStreak } from '../services/storageService';
+import { getLogs, getLocalDate, getCategoryKind, getHabitStreak, getOverallStreak, getBestStreak, isMedicineHabit } from '../services/storageService';
 
 interface DashboardProps {
   habits: Habit[];
@@ -19,10 +19,15 @@ const formatMinutes = (minutes: number) => {
 
 const Dashboard: React.FC<DashboardProps> = ({ habits, categories }) => {
   const logs = useMemo(() => getLogs(), []);
-  const overallStreak = useMemo(() => getOverallStreak(logs), [logs]);
-  const bestStreak = useMemo(() => getBestStreak(logs), [logs]);
+  // Streaks are for regular habits; medicines are tracked by doses taken.
+  const regularLogs = useMemo(() => {
+    const ids = new Set(habits.filter(h => !isMedicineHabit(h)).map(h => h.id));
+    return logs.filter(l => ids.has(l.habitId));
+  }, [logs, habits]);
+  const overallStreak = useMemo(() => getOverallStreak(regularLogs), [regularLogs]);
+  const bestStreak = useMemo(() => getBestStreak(regularLogs), [regularLogs]);
   const habitStreaks = useMemo(
-    () => habits.map(h => ({ habit: h, streak: getHabitStreak(h, logs) })).filter(x => x.streak > 0).sort((a, b) => b.streak - a.streak).slice(0, 5),
+    () => habits.filter(h => !isMedicineHabit(h)).map(h => ({ habit: h, streak: getHabitStreak(h, logs) })).filter(x => x.streak > 0).sort((a, b) => b.streak - a.streak).slice(0, 5),
     [habits, logs]
   );
   
