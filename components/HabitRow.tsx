@@ -15,6 +15,7 @@ interface HabitRowProps {
   doneAt?: number;      // when it was marked done today
   overdue?: boolean;    // its time has passed and it isn't done
   timeBadge?: string;   // single habit in its tile: show the time where the icon goes
+  onEdit?: (habit: Habit) => void;
   onAction: (id: string, status: HabitStatus, value?: number) => void;
   onUpdateLog?: (logId: string, newValue: number) => void;
   onDeleteLog?: (habitId: string, logId: string) => void;
@@ -49,7 +50,7 @@ const DoneButton: React.FC<{ done: boolean; celebrate: boolean; alert?: boolean;
   </button>
 );
 
-const HabitRow: React.FC<HabitRowProps> = ({ habit, kind = 'simple' as CategoryKind, streak = 0, status, logs = [], loggedValue = 0, index, isMedicine = false, doneAt, overdue = false, timeBadge, onAction, onUpdateLog, onDeleteLog }) => {
+const HabitRow: React.FC<HabitRowProps> = ({ habit, kind = 'simple' as CategoryKind, streak = 0, status, logs = [], loggedValue = 0, index, isMedicine = false, doneAt, overdue = false, timeBadge, onEdit, onAction, onUpdateLog, onDeleteLog }) => {
   const [celebrate, setCelebrate] = useState(false);
   const [showInput, setShowInput] = useState(false);
   const [showSessions, setShowSessions] = useState(false);
@@ -143,37 +144,46 @@ const HabitRow: React.FC<HabitRowProps> = ({ habit, kind = 'simple' as CategoryK
     <li className="row-in" style={{ animationDelay: `${Math.min(index, 12) * 25}ms` }}>
       <div className={`min-w-0 rounded-xl transition-colors duration-500 ${tone} ${celebrate ? 'row-glow' : ''}`}>
         <div className="flex items-center gap-3 p-2.5 pl-3">
-          {timeBadge ? (
-            <div className={`flex h-11 min-w-[3.25rem] shrink-0 flex-col items-center justify-center rounded-xl px-2 transition-colors duration-500 ${isCompleted ? 'bg-emerald-500 text-white' : overdue ? 'bg-rose-50 text-rose-600 dark:bg-rose-500/10 dark:text-rose-400' : 'bg-primary-50 text-primary dark:bg-primary/15 dark:text-primary-400'}`}>
-              <span className="text-[13px] font-bold tabular-nums leading-none">{timeBadge}</span>
-            </div>
-          ) : (
-            <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors duration-300 ${isCompleted ? 'bg-emerald-100 dark:bg-emerald-500/15' : 'bg-slate-100 dark:bg-white/[0.06]'} ${isSkipped ? 'opacity-50' : ''}`}>
-            {getHabitIcon(habit.title, habit.category, kind)}
-            </div>
-          )}
+          <div
+            role={onEdit ? 'button' : undefined}
+            tabIndex={onEdit ? 0 : undefined}
+            aria-label={onEdit ? `Edit ${habit.title}` : undefined}
+            onClick={onEdit ? () => onEdit(habit) : undefined}
+            onKeyDown={onEdit ? e => { if (e.key === 'Enter') onEdit(habit); } : undefined}
+            className={`flex min-w-0 flex-1 items-center gap-3 ${onEdit ? 'cursor-pointer rounded-lg' : ''}`}
+          >
+            {timeBadge ? (
+              <div className={`flex h-11 min-w-[3.25rem] shrink-0 flex-col items-center justify-center rounded-xl px-2 transition-colors duration-500 ${isCompleted ? 'bg-emerald-500 text-white' : overdue ? 'bg-rose-50 text-rose-600 dark:bg-rose-500/10 dark:text-rose-400' : 'bg-primary-50 text-primary dark:bg-primary/15 dark:text-primary-400'}`}>
+                <span className="text-[13px] font-bold tabular-nums leading-none">{timeBadge}</span>
+              </div>
+            ) : (
+              <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors duration-300 ${isCompleted ? 'bg-emerald-100 dark:bg-emerald-500/15' : 'bg-slate-100 dark:bg-white/[0.06]'} ${isSkipped ? 'opacity-50' : ''}`}>
+              {getHabitIcon(habit.title, habit.category, kind)}
+              </div>
+            )}
 
-          <div className={`min-w-0 flex-1 ${isSkipped ? 'opacity-60' : ''}`}>
-            <h3 className={`line-clamp-2 break-words text-[15px] font-semibold leading-tight transition-colors duration-300 ${isCompleted ? 'text-slate-500 dark:text-slate-400' : 'text-slate-900 dark:text-white'} ${isSkipped ? 'line-through decoration-slate-400' : ''}`}>{habit.title}</h3>
-            {habit.description && <p className="mt-0.5 line-clamp-1 text-xs text-slate-500 dark:text-slate-400">{habit.description}</p>}
-            <div className="mt-1 flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-slate-400">
-              <span className={`shrink-0 rounded px-1.5 py-px text-[9px] font-bold uppercase tracking-wider ${getCategoryColor(habit.category)}`}>{habit.category}</span>
-              {isSkipped && <span className="inline-flex shrink-0 items-center gap-0.5 font-semibold"><SkipForward size={10} /> Skipped</span>}
-              {requiresValue && loggedValue > 0 && (
-                <button onClick={() => setShowSessions(v => !v)} className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-100 px-1.5 py-px text-[10px] font-bold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
-                  {formatDuration(loggedValue)} <Edit2 size={9} />
-                </button>
-              )}
-              {isCompleted && doneAt && (
-                <span className="shrink-0 font-semibold text-emerald-600 dark:text-emerald-400">{isMedicine ? 'Taken' : 'Done'} at {new Date(doneAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })}</span>
-              )}
-              {!isCompleted && !isSkipped && overdue && (
-                <span className={`shrink-0 font-semibold ${isMedicine ? 'text-rose-600 dark:text-rose-400' : 'text-amber-600 dark:text-amber-400'}`}>{isMedicine ? 'Missed' : 'Overdue'} · due {habit.time}</span>
-              )}
-              {!isMedicine && streak > 0 && <span className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-orange-500"><Flame size={11} strokeWidth={2.5} />{streak}</span>}
+            <div className={`min-w-0 flex-1 ${isSkipped ? 'opacity-60' : ''}`}>
+              <h3 className={`line-clamp-2 break-words text-[15px] font-semibold leading-tight transition-colors duration-300 ${isCompleted ? 'text-slate-500 dark:text-slate-400' : 'text-slate-900 dark:text-white'} ${isSkipped ? 'line-through decoration-slate-400' : ''}`}>{habit.title}</h3>
+              {habit.description && <p className="mt-0.5 line-clamp-1 text-xs text-slate-500 dark:text-slate-400">{habit.description}</p>}
+              <div className="mt-1 flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-slate-400">
+                <span className={`shrink-0 rounded px-1.5 py-px text-[9px] font-bold uppercase tracking-wider ${getCategoryColor(habit.category)}`}>{habit.category}</span>
+                {isSkipped && <span className="inline-flex shrink-0 items-center gap-0.5 font-semibold"><SkipForward size={10} /> Skipped</span>}
+                {requiresValue && loggedValue > 0 && (
+                  <button onClick={() => setShowSessions(v => !v)} className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-100 px-1.5 py-px text-[10px] font-bold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                    {formatDuration(loggedValue)} <Edit2 size={9} />
+                  </button>
+                )}
+                {isCompleted && doneAt && (
+                  <span className="shrink-0 font-semibold text-emerald-600 dark:text-emerald-400">{isMedicine ? 'Taken' : 'Done'} at {new Date(doneAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })}</span>
+                )}
+                {!isCompleted && !isSkipped && overdue && (
+                  <span className={`shrink-0 font-semibold ${isMedicine ? 'text-rose-600 dark:text-rose-400' : 'text-amber-600 dark:text-amber-400'}`}>{isMedicine ? 'Missed' : 'Overdue'} · due {habit.time}</span>
+                )}
+                {!isMedicine && streak > 0 && <span className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-orange-500"><Flame size={11} strokeWidth={2.5} />{streak}</span>}
+              </div>
             </div>
+
           </div>
-
           {isSkipped ? (
             <button onClick={() => onAction(habit.id, HabitStatus.PENDING)} aria-label={`Undo skip for ${habit.title}`} className="icon-btn shrink-0"><RotateCcw size={16} /></button>
           ) : (
