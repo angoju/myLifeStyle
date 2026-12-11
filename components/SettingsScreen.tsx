@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { getNotificationPermission } from '../services/reminderService';
 import PushSetting from './PushSetting';
 import { User, Habit } from '../types';
-import { Bell, Moon, LogOut, ChevronRight, Plus, UserX, Layers, Upload, ListChecks, Cloud, CloudOff, RefreshCw, ShieldCheck, Sunrise, Sun, Sunset, MoonStar } from 'lucide-react';
+import { Bell, Moon, LogOut, ChevronRight, Plus, UserX, Layers, Upload, ListChecks, Cloud, CloudOff, RefreshCw, ShieldCheck, ChevronDown, Sunrise, Sun, Sunset, MoonStar } from 'lucide-react';
 import { getHabitIcon } from './HabitCard';
 import ImportDialog from './ImportDialog';
 import type { SyncStatus } from '../services/syncService';
@@ -44,6 +44,18 @@ const timesLabel = (n: number) => (n === 1 ? 'Once a day' : n === 2 ? 'Twice a d
 const shortNote = (d = '') => d.replace(/\(?\b(once|twice|thrice|\d+ times) a day\)?/gi, '').replace(/\b(morning|afternoon|evening|night) dose\b/gi, '').replace(/\s*,\s*(,\s*)*/g, ', ').replace(/^[\s,]+|[\s,]+$/g, '');
 
 const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, darkMode, onToggleTheme, onLogout, onOpenEditor, notificationsOn, onToggleNotifications, onTestReminder, onCategoriesChanged, onDeleteAccount, syncStatus }) => {
+  // Category sections fold like an accordion. One category: open. Several: closed until opened.
+  // The choice is remembered on this device.
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>(() => {
+    try { return JSON.parse(localStorage.getItem('lc_settings_sections') || '{}'); } catch { return {}; }
+  });
+  const catCount = new Set(habits.map(h => h.category)).size;
+  const isOpen = (cat: string) => openSections[cat] ?? catCount <= 1;
+  const toggleSection = (cat: string) => setOpenSections(prev => {
+    const next = { ...prev, [cat]: !isOpen(cat) };
+    try { localStorage.setItem('lc_settings_sections', JSON.stringify(next)); } catch { /* private mode */ }
+    return next;
+  });
   const [showCatManager, setShowCatManager] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const permission = getNotificationPermission();
@@ -122,12 +134,19 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, darkMode,
                 const list = habits.filter(h => h.category === cat).sort((x, y) => x.time.localeCompare(y.time));
                 return (
                   <div key={cat}>
-                    <div className="sticky top-0 z-[1] flex items-center justify-between border-b border-slate-100 bg-slate-50/95 px-4 py-2 backdrop-blur dark:border-white/[0.06] dark:bg-card/95">
-                      <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">{cat} <span className="font-medium normal-case tracking-normal text-slate-400">· {groupByName(list).length}{groupByName(list).length !== list.length ? ` items, ${list.length} times` : "" }</span></p>
-                      <button onClick={() => onOpenEditor({ category: cat, frequency: [0, 1, 2, 3, 4, 5, 6] })} aria-label={`Add to ${cat}`} className="inline-flex items-center gap-1 rounded-full bg-primary-50 px-2.5 py-1 text-[11px] font-semibold text-primary hover:bg-primary-100 dark:bg-primary/15 dark:text-primary-400">
+                    <div className="sticky top-0 z-[1] flex items-center gap-2 border-b border-slate-100 bg-slate-50/95 py-1.5 pl-2 pr-4 backdrop-blur dark:border-white/[0.06] dark:bg-card/95">
+                      <button onClick={() => toggleSection(cat)} aria-expanded={isOpen(cat)} aria-label={`${isOpen(cat) ? 'Collapse' : 'Expand'} ${cat}`}
+                        className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1 text-left transition hover:bg-slate-100 dark:hover:bg-white/[0.04]">
+                        <ChevronDown size={16} className={`shrink-0 text-slate-400 transition-transform duration-300 ${isOpen(cat) ? '' : '-rotate-90'}`} />
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-white dark:bg-white/[0.06] [&>svg]:h-3.5 [&>svg]:w-3.5">{getHabitIcon('', cat)}</span>
+                        <p className="truncate text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">{cat} <span className="font-medium normal-case tracking-normal text-slate-400">· {groupByName(list).length}{groupByName(list).length !== list.length ? ` · ${list.length}×` : ""}</span></p>
+                      </button>
+                      <button onClick={() => onOpenEditor({ category: cat, frequency: [0, 1, 2, 3, 4, 5, 6] })} aria-label={`Add to ${cat}`} className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary-50 px-2.5 py-1 text-[11px] font-semibold text-primary hover:bg-primary-100 dark:bg-primary/15 dark:text-primary-400">
                         <Plus size={12} strokeWidth={2.5} /> Add
                       </button>
                     </div>
+                    <div className={`grid transition-[grid-template-rows] duration-300 ease-out ${isOpen(cat) ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}>
+                    <div className="overflow-hidden" inert={!isOpen(cat) || undefined}>
                     <ul className="divide-y divide-slate-100 dark:divide-white/[0.06]">
                       {groupByName(list).map(({ name, doses }) => {
                         const first = doses[0];
@@ -163,6 +182,8 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, darkMode,
                         );
                       })}
                     </ul>
+                    </div>
+                    </div>
                   </div>
                 );
               })}
