@@ -2,9 +2,9 @@
 import React, { useState } from 'react';
 import { getNotificationPermission } from '../services/reminderService';
 import { User, Habit } from '../types';
-import { Bell, Moon, LogOut, ChevronRight, Plus, UserX, Layers, Upload, ListChecks } from 'lucide-react';
+import { Bell, Moon, LogOut, ChevronRight, Plus, UserX, Layers, Upload, ListChecks, Cloud, CloudOff, RefreshCw, ShieldCheck } from 'lucide-react';
 import ImportDialog from './ImportDialog';
-import { deleteAccount } from '../services/storageService';
+import type { SyncStatus } from '../services/syncService';
 import { formatFrequency } from '../constants';
 import CategoryManager from './CategoryManager';
 
@@ -19,9 +19,11 @@ interface SettingsScreenProps {
   onToggleNotifications: () => void;
   onTestReminder: () => void;
   onCategoriesChanged: () => void;
+  onDeleteAccount: () => void;
+  syncStatus: SyncStatus;
 }
 
-const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, darkMode, onToggleTheme, onLogout, onOpenEditor, notificationsOn, onToggleNotifications, onTestReminder, onCategoriesChanged }) => {
+const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, darkMode, onToggleTheme, onLogout, onOpenEditor, notificationsOn, onToggleNotifications, onTestReminder, onCategoriesChanged, onDeleteAccount, syncStatus }) => {
   const [showCatManager, setShowCatManager] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const permission = getNotificationPermission();
@@ -30,12 +32,15 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, darkMode,
     : permission === 'denied' ? 'Notifications are blocked in browser settings; reminders show inside the app.'
     : 'Reminders fire at each habit\'s time while the app is open or in the background.';
 
-  const handleDeleteAccount = () => {
-    if (confirm("Are you sure? This action cannot be undone.")) {
-      deleteAccount(user.id);
-      window.location.reload();
-    }
-  };
+  const handleDeleteAccount = onDeleteAccount;
+  const sync = {
+    idle: { icon: Cloud, text: 'Synced to your account', cls: 'text-slate-400' },
+    saved: { icon: Cloud, text: 'All changes saved to your account', cls: 'text-emerald-600 dark:text-emerald-400' },
+    syncing: { icon: RefreshCw, text: 'Saving…', cls: 'text-primary dark:text-primary-400' },
+    offline: { icon: CloudOff, text: 'Offline · changes will sync when you reconnect', cls: 'text-amber-600 dark:text-amber-400' },
+    error: { icon: CloudOff, text: "Couldn't sync · will retry on your next change", cls: 'text-red-600 dark:text-red-400' },
+  }[syncStatus];
+  const SyncIcon = sync.icon;
 
   const Toggle = ({ checked, onChange, label }: { checked: boolean; onChange: () => void; label: string }) => (
     <button type="button" role="switch" aria-checked={checked} aria-label={label} onClick={onChange}
@@ -58,7 +63,13 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, darkMode,
         <div className="min-w-0">
           <h3 className="truncate text-base font-semibold text-slate-900 dark:text-white">{user.name}</h3>
           <p className="truncate text-sm text-slate-500 dark:text-slate-400">{user.email}</p>
+          <p className={`mt-1 flex items-center gap-1 text-xs font-medium ${sync.cls}`}>
+            <SyncIcon size={12} className={syncStatus === 'syncing' ? 'animate-spin' : ''} /> {sync.text}
+          </p>
         </div>
+        {user.authType === 'google' && (
+          <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-500 dark:bg-white/[0.06] dark:text-slate-400"><ShieldCheck size={11} /> Google</span>
+        )}
       </div>
 
       {/* Habits */}
