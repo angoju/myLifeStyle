@@ -1,6 +1,7 @@
 # Cloudflare Workers static assets (the current home of Cloudflare Pages).
 # `npm run deploy` builds the Vite app into dist/ and uploads it.
 name = "mylifestyle"
+main = "worker/index.ts"
 compatibility_date = "2026-12-01"
 
 # Serve the app on the main domain (Cloudflare creates the DNS record and certificate).
@@ -8,6 +9,19 @@ routes = [
   { pattern = "the1243.com", custom_domain = true }
 ]
 
+# Check for due reminders every minute and send phone notifications.
+[triggers]
+crons = ["* * * * *"]
+
+# Public settings. Secrets (VAPID_PRIVATE_KEY, PUSH_CRON_TOKEN) are set with `wrangler secret put`.
+[vars]
+SUPABASE_URL = "https://drigpewhovsqfyvwnyin.supabase.co"
+SUPABASE_ANON_KEY = "sb_publishable_ZIsrBQ6G5-cBKYOLOR36bw_oOny_u5G"
+VAPID_PUBLIC_KEY = "BItTfjJ5ZqfLEyGGNLfBcw0G7-yTWjloKe45GWBAONsMEhMbiheFIjFs8dYWh1nX13mAwNQV5iXDJ_iWf8nadLE"
+VAPID_SUBJECT = "https://the1243.com"
+
 [assets]
 directory = "./dist"
+binding = "ASSETS"
 not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]

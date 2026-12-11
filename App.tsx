@@ -1,15 +1,16 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { BarChart3, Home, Settings, CalendarDays, Bell, Plus, X, Sparkles, Flame, Loader2 } from 'lucide-react';
+import { BarChart3, Home, Settings, CalendarDays, Bell, Plus, X, Sparkles, Flame, Loader2, CheckCheck } from 'lucide-react';
 import { Habit, DailyLog, HabitStatus, QuoteResponse, User, CategoryDef } from './types';
 import { getHabits, saveHabits, getTodayLogs, getLogs, saveLog, deleteLog, updateLogValue, getSettings, saveSettings, setCurrentUserId, clearUserCache, getLocalDate, initCategories, getCategories, getCategoryKind, getHabitStreak, getOverallStreak } from './services/storageService';
+import { refreshPushOwner, forgetPushOnSignOut, pushActiveHere } from './services/pushService';
 import { scheduleReminders, clearReminders, showSystemNotification, requestNotificationPermission, registerServiceWorker, msUntilMidnight } from './services/reminderService';
 import { fetchMotivationalQuote } from './services/geminiService';
 import { supabase } from './services/supabaseClient';
 import { toAppUser, signOut, deleteMyAccount } from './services/authService';
 import { startSync, stopSync, refreshFromCloud, scrubLegacyPasswords, onSyncStatus, SyncStatus } from './services/syncService';
 import { formatFrequency } from './constants';
-import HabitCard from './components/HabitCard';
+import HabitRow from './components/HabitRow';
 import Dashboard from './components/Dashboard';
 import AuthScreen from './components/AuthScreen';
 import SettingsScreen from './components/SettingsScreen';
@@ -17,6 +18,27 @@ import HistoryScreen from './components/HistoryScreen';
 import HabitEditor from './components/HabitEditor';
 
 const generateId = () => Math.random().toString(36).substr(2, 9);
+
+// Habits that share a time go into one tile, in time order.
+const groupByTime = (list: Habit[]) => {
+  const groups: { time: string; items: Habit[] }[] = [];
+  list.forEach(h => {
+    const last = groups[groups.length - 1];
+    if (last && last.time === h.time) last.items.push(h);
+    else groups.push({ time: h.time, items: [h] });
+  });
+  return groups;
+};
+
+const partOfDay = (time: string) => {
+  const h = parseInt(time.slice(0, 2), 10);
+  if (isNaN(h)) return 'Anytime';
+  if (h < 5) return 'Late night';
+  if (h < 12) return 'Morning';
+  if (h < 17) return 'Afternoon';
+  if (h < 21) return 'Evening';
+  return 'Night';
+};
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -64,6 +86,7 @@ export default function App() {
         const user = toAppUser(sessionUser);
         setCurrentUserId(user.id);
         await startSync(user);
+        refreshPushOwner();
         setCurrentUser(user);
         loadUserData();
       } else if (activeId) {
@@ -142,6 +165,11 @@ export default function App() {
       return;
     }
     scheduleReminders(habits, logs, async (habit) => {
+      // With phone notifications on, the server sends the system notification; just show the banner.
+      if (pushActiveHere()) {
+        if (document.visibilityState === 'visible') setReminderBanner(habit);
+        return;
+      }
       const shown = await showSystemNotification(
         `Time for ${habit.title}`,
         habit.description ? `${habit.time} · ${habit.description}` : `Scheduled at ${habit.time}`,
@@ -159,6 +187,7 @@ export default function App() {
 
   const handleLogout = async () => {
     const uid = currentUser?.id;
+    await forgetPushOnSignOut();
     await stopSync({ flush: true });
     if (uid) clearUserCache(uid); // don't leave this account's data on a shared device
     setCurrentUserId(null);
@@ -382,15 +411,43 @@ export default function App() {
                           <Plus size={14} strokeWidth={2.5} /> New habit
                         </button>
                     </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                        {activeHabits.map(habit => {
-                        const habitLogs = logs.filter(l => l.habitId === habit.id && l.status === HabitStatus.COMPLETED);
-                        const totalValue = habitLogs.reduce((sum, l) => sum + (l.value || 0), 0);
-                        const currentStatus = habitLogs.length > 0 ? HabitStatus.COMPLETED : logs.find(l => l.habitId === habit.id)?.status;
+                    <div className="space-y-3.5">
+                      {groupByTime(activeHabits).map(({ time, items }, gi) => {
+                        const statusOf = (h: Habit) => {
+                          const done = logs.some(l => l.habitId === h.id && l.status === HabitStatus.COMPLETED);
+                          return done ? HabitStatus.COMPLETED : logs.find(l => l.habitId === h.id)?.status;
+                        };
+                        const doneN = items.filter(h => statusOf(h) === HabitStatus.COMPLETED).length;
+                        const skippedN = items.filter(h => statusOf(h) === HabitStatus.SKIPPED).length;
+                        const pendingSimple = items.filter(h => !statusOf(h) && getCategoryKind(h.category, categories) === 'simple');
+                        const allDone = doneN > 0 && doneN + skippedN === items.length;
                         return (
-                            <HabitCard key={habit.id} habit={habit} kind={getCategoryKind(habit.category, categories)} streak={getHabitStreak(habit, allLogs)} status={currentStatus} logs={habitLogs} loggedValue={totalValue} onAction={handleHabitAction} onUpdateLog={handleUpdateLog} onDeleteLog={handleDeleteLog} />
+                          <section key={time} className={`surface row-in overflow-hidden transition-colors duration-500 ${allDone ? '!border-emerald-200 dark:!border-emerald-500/25' : ''}`} style={{ animationDelay: `${Math.min(gi, 8) * 40}ms` }}>
+                            <header className="flex items-center gap-3 px-3.5 pb-1.5 pt-3">
+                              <div className={`flex h-9 min-w-[3.25rem] items-center justify-center rounded-xl px-2 text-[13px] font-bold tabular-nums transition-colors duration-500 ${allDone ? 'bg-emerald-500 text-white' : 'bg-primary-50 text-primary dark:bg-primary/15 dark:text-primary-400'}`}>{time}</div>
+                              <div className="min-w-0 flex-1">
+                                <p className="text-sm font-semibold text-slate-900 dark:text-white">{partOfDay(time)}</p>
+                                <p className="text-[11px] font-medium text-slate-400">{allDone ? 'All done' : `${doneN} of ${items.length} done`}</p>
+                              </div>
+                              {pendingSimple.length >= 2 && (
+                                <button onClick={() => pendingSimple.forEach((h, k) => window.setTimeout(() => handleHabitAction(h.id, HabitStatus.COMPLETED), k * 120))}
+                                  className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 active:scale-95 dark:bg-emerald-500/10 dark:text-emerald-300">
+                                  <CheckCheck size={14} /> Done all
+                                </button>
+                              )}
+                            </header>
+                            <ul className="space-y-1 p-1.5 pt-0">
+                              {items.map((habit, i) => {
+                                const habitLogs = logs.filter(l => l.habitId === habit.id && l.status === HabitStatus.COMPLETED);
+                                const totalValue = habitLogs.reduce((sum, l) => sum + (l.value || 0), 0);
+                                return (
+                                  <HabitRow key={habit.id} index={i} habit={habit} kind={getCategoryKind(habit.category, categories)} streak={getHabitStreak(habit, allLogs)} status={statusOf(habit)} logs={habitLogs} loggedValue={totalValue} onAction={handleHabitAction} onUpdateLog={handleUpdateLog} onDeleteLog={handleDeleteLog} />
+                                );
+                              })}
+                            </ul>
+                          </section>
                         );
-                        })}
+                      })}
                     </div>
                 </>
               ) : (
