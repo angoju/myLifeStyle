@@ -3,7 +3,8 @@ import React, { useState } from 'react';
 import { getNotificationPermission } from '../services/reminderService';
 import PushSetting from './PushSetting';
 import { User, Habit } from '../types';
-import { Bell, Moon, LogOut, ChevronRight, Plus, UserX, Layers, Upload, ListChecks, Cloud, CloudOff, RefreshCw, ShieldCheck } from 'lucide-react';
+import { Bell, Moon, LogOut, ChevronRight, Plus, UserX, Layers, Upload, ListChecks, Cloud, CloudOff, RefreshCw, ShieldCheck, Sunrise, Sun, Sunset, MoonStar } from 'lucide-react';
+import { getHabitIcon } from './HabitCard';
 import ImportDialog from './ImportDialog';
 import type { SyncStatus } from '../services/syncService';
 import { formatFrequency } from '../constants';
@@ -23,6 +24,24 @@ interface SettingsScreenProps {
   onDeleteAccount: () => void;
   syncStatus: SyncStatus;
 }
+
+// One chip per dose/time, tinted by part of the day.
+const doseTone = (time: string) => {
+  const h = parseInt(time.slice(0, 2), 10);
+  if (h < 12) return { Icon: Sunrise, cls: 'bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/25' };
+  if (h < 17) return { Icon: Sun, cls: 'bg-orange-50 text-orange-700 ring-orange-200 dark:bg-orange-500/10 dark:text-orange-300 dark:ring-orange-500/25' };
+  if (h < 20) return { Icon: Sunset, cls: 'bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:ring-rose-500/25' };
+  return { Icon: MoonStar, cls: 'bg-indigo-50 text-indigo-700 ring-indigo-200 dark:bg-indigo-500/10 dark:text-indigo-300 dark:ring-indigo-500/25' };
+};
+const groupByName = (list: Habit[]) => {
+  const m = new Map<string, Habit[]>();
+  list.forEach(h => { const k = h.title.trim().toLowerCase(); m.set(k, [...(m.get(k) || []), h]); });
+  return [...m.entries()].map(([name, doses]) => ({ name, doses: doses.sort((a, b) => a.time.localeCompare(b.time)) }))
+    .sort((a, b) => a.doses[0].time.localeCompare(b.doses[0].time));
+};
+const timesLabel = (n: number) => (n === 1 ? 'Once a day' : n === 2 ? 'Twice a day' : n === 3 ? '3 times a day' : `${n} times a day`);
+// "1 tablet, morning dose (twice a day)" -> "1 tablet": the chips already say when and how often.
+const shortNote = (d = '') => d.replace(/\(?\b(once|twice|thrice|\d+ times) a day\)?/gi, '').replace(/\b(morning|afternoon|evening|night) dose\b/gi, '').replace(/\s*,\s*(,\s*)*/g, ', ').replace(/^[\s,]+|[\s,]+$/g, '');
 
 const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, darkMode, onToggleTheme, onLogout, onOpenEditor, notificationsOn, onToggleNotifications, onTestReminder, onCategoriesChanged, onDeleteAccount, syncStatus }) => {
   const [showCatManager, setShowCatManager] = useState(false);
@@ -98,30 +117,51 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, darkMode,
               <p className="text-sm text-slate-400">No habits yet. Add one or import a CSV/Excel file.</p>
             </div>
           ) : (
-            <div className="max-h-[28rem] overflow-y-auto">
+            <div>
               {[...new Set<string>(habits.map(h => h.category))].map(cat => {
                 const list = habits.filter(h => h.category === cat).sort((x, y) => x.time.localeCompare(y.time));
                 return (
                   <div key={cat}>
                     <div className="sticky top-0 z-[1] flex items-center justify-between border-b border-slate-100 bg-slate-50/95 px-4 py-2 backdrop-blur dark:border-white/[0.06] dark:bg-card/95">
-                      <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">{cat} <span className="font-medium normal-case tracking-normal text-slate-400">· {list.length}</span></p>
+                      <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">{cat} <span className="font-medium normal-case tracking-normal text-slate-400">· {groupByName(list).length}{groupByName(list).length !== list.length ? ` items, ${list.length} times` : "" }</span></p>
                       <button onClick={() => onOpenEditor({ category: cat, frequency: [0, 1, 2, 3, 4, 5, 6] })} aria-label={`Add to ${cat}`} className="inline-flex items-center gap-1 rounded-full bg-primary-50 px-2.5 py-1 text-[11px] font-semibold text-primary hover:bg-primary-100 dark:bg-primary/15 dark:text-primary-400">
                         <Plus size={12} strokeWidth={2.5} /> Add
                       </button>
                     </div>
                     <ul className="divide-y divide-slate-100 dark:divide-white/[0.06]">
-                      {list.map(h => (
-                        <li key={h.id}>
-                          <button onClick={() => onOpenEditor(h)} className="flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-slate-50 dark:hover:bg-white/[0.03]">
-                            <span className="w-12 shrink-0 rounded-md bg-slate-100 py-1 text-center text-[11px] font-bold tabular-nums text-slate-600 dark:bg-white/[0.06] dark:text-slate-300">{h.time}</span>
-                            <div className="min-w-0 flex-1">
-                              <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">{h.title}</p>
-                              <p className="truncate text-xs text-slate-400">{h.description ? `${h.description} · ` : ''}{formatFrequency(h.frequency)}</p>
+                      {groupByName(list).map(({ name, doses }) => {
+                        const first = doses[0];
+                        const notes = [...new Set(doses.map(d => shortNote(d.description)).filter(Boolean))];
+                        return (
+                          <li key={name} className="row-in px-4 py-3">
+                            <div className="flex items-start gap-3">
+                              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 dark:bg-white/[0.06]">{getHabitIcon(first.title, first.category)}</div>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-baseline justify-between gap-2">
+                                  <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">{first.title}</p>
+                                  <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-slate-400">{timesLabel(doses.length)}</span>
+                                </div>
+                                <p className="truncate text-xs text-slate-400">{[notes.join(' / '), formatFrequency(first.frequency)].filter(Boolean).join(' · ')}</p>
+                                <div className="mt-2 flex flex-wrap gap-1.5">
+                                  {doses.map(d => {
+                                    const { Icon, cls } = doseTone(d.time);
+                                    return (
+                                      <button key={d.id} onClick={() => onOpenEditor(d)} aria-label={`Edit ${d.title} at ${d.time}`}
+                                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold tabular-nums ring-1 transition hover:-translate-y-px active:scale-95 ${cls} ${d.enabled === false ? 'opacity-50 line-through' : ''}`}>
+                                        <Icon size={12} strokeWidth={2.5} /> {d.time}
+                                      </button>
+                                    );
+                                  })}
+                                  <button onClick={() => onOpenEditor({ title: first.title, category: first.category, description: first.description, frequency: first.frequency })} aria-label={`Add another time for ${first.title}`}
+                                    className="inline-flex items-center gap-1 rounded-full border border-dashed border-slate-300 px-2.5 py-1 text-[11px] font-semibold text-slate-500 transition hover:border-primary hover:text-primary active:scale-95 dark:border-white/20 dark:text-slate-400">
+                                    <Plus size={12} strokeWidth={2.5} /> Time
+                                  </button>
+                                </div>
+                              </div>
                             </div>
-                            <ChevronRight size={16} className="text-slate-300 dark:text-slate-600" />
-                          </button>
-                        </li>
-                      ))}
+                          </li>
+                        );
+                      })}
                     </ul>
                   </div>
                 );
