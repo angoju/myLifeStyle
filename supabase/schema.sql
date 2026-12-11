@@ -33,6 +33,7 @@ create policy "Users delete own data" on public.user_data
 
 revoke all on public.user_data from anon;
 grant select, insert, update, delete on public.user_data to authenticated;
+grant usage on schema public to authenticated;
 
 -- Lets a signed-in user delete their own account (their data row goes with it).
 create or replace function public.delete_user()
