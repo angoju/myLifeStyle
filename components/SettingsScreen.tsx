@@ -3,8 +3,9 @@ import React, { useState } from 'react';
 import { getNotificationPermission } from '../services/reminderService';
 import PushSetting from './PushSetting';
 import { User, Habit } from '../types';
-import { Bell, Moon, LogOut, ChevronRight, Plus, UserX, Layers, Upload, ListChecks, Cloud, CloudOff, RefreshCw, ShieldCheck, ChevronDown, Sunrise, Sun, Sunset, MoonStar } from 'lucide-react';
+import { Bell, Moon, LogOut, ChevronRight, Plus, UserX, Layers, Upload, ListChecks, Cloud, CloudOff, RefreshCw, ShieldCheck, ChevronDown, Pencil, Sunrise, Sun, Sunset, MoonStar } from 'lucide-react';
 import { getHabitIcon } from './HabitCard';
+import { TimeSheet, ItemSheet, CategorySheet } from './HabitActions';
 import ImportDialog from './ImportDialog';
 import type { SyncStatus } from '../services/syncService';
 import { formatFrequency } from '../constants';
@@ -44,6 +45,9 @@ const timesLabel = (n: number) => (n === 1 ? 'Once a day' : n === 2 ? 'Twice a d
 const shortNote = (d = '') => d.replace(/\(?\b(once|twice|thrice|\d+ times) a day\)?/gi, '').replace(/\b(morning|afternoon|evening|night) dose\b/gi, '').replace(/\s*,\s*(,\s*)*/g, ', ').replace(/^[\s,]+|[\s,]+$/g, '');
 
 const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, darkMode, onToggleTheme, onLogout, onOpenEditor, notificationsOn, onToggleNotifications, onTestReminder, onCategoriesChanged, onDeleteAccount, syncStatus }) => {
+  const [timeSheet, setTimeSheet] = useState<{ dose: Habit; siblings: number } | null>(null);
+  const [itemSheet, setItemSheet] = useState<Habit[] | null>(null);
+  const [catSheet, setCatSheet] = useState<{ name: string; count: number } | null>(null);
   // Category sections fold like an accordion. One category: open. Several: closed until opened.
   // The choice is remembered on this device.
   const [openSections, setOpenSections] = useState<Record<string, boolean>>(() => {
@@ -141,12 +145,14 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, darkMode,
                         <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-white dark:bg-white/[0.06] [&>svg]:h-3.5 [&>svg]:w-3.5">{getHabitIcon('', cat)}</span>
                         <p className="truncate text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">{cat} <span className="font-medium normal-case tracking-normal text-slate-400">· {groupByName(list).length}{groupByName(list).length !== list.length ? ` · ${list.length}×` : ""}</span></p>
                       </button>
+                      <button onClick={() => setCatSheet({ name: cat, count: list.length })} aria-label={`Edit category ${cat}`} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-primary dark:hover:bg-white/[0.06]"><Pencil size={13} /></button>
                       <button onClick={() => onOpenEditor({ category: cat, frequency: [0, 1, 2, 3, 4, 5, 6] })} aria-label={`Add to ${cat}`} className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary-50 px-2.5 py-1 text-[11px] font-semibold text-primary hover:bg-primary-100 dark:bg-primary/15 dark:text-primary-400">
                         <Plus size={12} strokeWidth={2.5} /> Add
                       </button>
                     </div>
                     <div className={`grid transition-[grid-template-rows] duration-300 ease-out ${isOpen(cat) ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}>
                     <div className="overflow-hidden" inert={!isOpen(cat) || undefined}>
+                    <p className="px-4 pt-2.5 text-[11px] text-slate-400">Tap a time to change or delete it · ✎ to edit the name or the whole item</p>
                     <ul className="divide-y divide-slate-100 dark:divide-white/[0.06]">
                       {groupByName(list).map(({ name, doses }) => {
                         const first = doses[0];
@@ -156,18 +162,21 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, darkMode,
                             <div className="flex items-start gap-3">
                               <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 dark:bg-white/[0.06]">{getHabitIcon(first.title, first.category)}</div>
                               <div className="min-w-0 flex-1">
-                                <div className="flex items-baseline justify-between gap-2">
-                                  <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">{first.title}</p>
-                                  <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-slate-400">{timesLabel(doses.length)}</span>
+                                <div className="flex items-center justify-between gap-2">
+                                  <button onClick={() => setItemSheet(doses)} className="min-w-0 truncate text-left text-sm font-semibold text-slate-900 hover:text-primary dark:text-slate-100">{first.title}</button>
+                                  <div className="flex shrink-0 items-center gap-1">
+                                    <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{timesLabel(doses.length)}</span>
+                                    <button onClick={() => setItemSheet(doses)} aria-label={`Edit ${first.title}`} className="flex h-7 w-7 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-primary dark:hover:bg-white/[0.06]"><Pencil size={13} /></button>
+                                  </div>
                                 </div>
                                 <p className="truncate text-xs text-slate-400">{[notes.join(' / '), formatFrequency(first.frequency)].filter(Boolean).join(' · ')}</p>
                                 <div className="mt-2 flex flex-wrap gap-1.5">
                                   {doses.map(d => {
                                     const { Icon, cls } = doseTone(d.time);
                                     return (
-                                      <button key={d.id} onClick={() => onOpenEditor(d)} aria-label={`Edit ${d.title} at ${d.time}`}
+                                      <button key={d.id} onClick={() => setTimeSheet({ dose: d, siblings: doses.length })} aria-label={`Edit ${d.title} at ${d.time}`}
                                         className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold tabular-nums ring-1 transition hover:-translate-y-px active:scale-95 ${cls} ${d.enabled === false ? 'opacity-50 line-through' : ''}`}>
-                                        <Icon size={12} strokeWidth={2.5} /> {d.time}
+                                        <Icon size={12} strokeWidth={2.5} /> {d.time} <Pencil size={10} strokeWidth={2.5} className="ml-0.5 opacity-60" />
                                       </button>
                                     );
                                   })}
@@ -229,6 +238,9 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, darkMode,
         </div>
       </section>
 
+      {timeSheet && <TimeSheet dose={timeSheet.dose} siblings={timeSheet.siblings} onClose={() => setTimeSheet(null)} onChanged={onCategoriesChanged} onFullEdit={h => onOpenEditor(h)} />}
+      {catSheet && <CategorySheet name={catSheet.name} count={catSheet.count} onClose={() => setCatSheet(null)} onChanged={onCategoriesChanged} />}
+      {itemSheet && <ItemSheet doses={itemSheet} onClose={() => setItemSheet(null)} onChanged={onCategoriesChanged} />}
       {showCatManager && <CategoryManager onClose={() => { setShowCatManager(false); onCategoriesChanged(); }} />}
       {showImport && <ImportDialog onClose={() => setShowImport(false)} onImported={onCategoriesChanged} />}
     </div>
