@@ -48,7 +48,7 @@ const CategoryTiles: React.FC<CategoryTilesProps> = ({ items, onOpen, selecting 
           onContextMenu={e => { if (onLongPress) e.preventDefault(); }}
           aria-label={selecting ? `Select ${c.name}` : `Open ${c.name}`}
           aria-pressed={selecting ? isSel : undefined}
-          className={`row-in surface group relative flex min-h-[156px] select-none flex-col p-3.5 text-left transition hover:-translate-y-0.5 hover:shadow-[0_12px_28px_-12px_rgba(15,23,42,0.18)] active:scale-[0.98] [-webkit-touch-callout:none] ${allDone && !isSel ? '!border-emerald-200 !bg-emerald-50/60 dark:!border-emerald-500/25 dark:!bg-emerald-500/[0.07]' : ''} ${isSel ? '!border-primary !bg-primary-50/70 ring-2 ring-primary/30 dark:!bg-primary/10' : ''}`}
+          className={`row-in surface group relative flex min-h-[156px] select-none flex-col p-3.5 text-left transition hover:-translate-y-0.5 hover:shadow-[0_12px_28px_-12px_rgba(15,23,42,0.18)] active:scale-[0.98] [-webkit-touch-callout:none] ${allDone && !isSel ? 'tile-done !border-emerald-200 !bg-emerald-50/60 dark:!border-emerald-500/25 dark:!bg-emerald-500/[0.07]' : ''} ${isSel ? '!border-primary !bg-primary-50/70 ring-2 ring-primary/30 dark:!bg-primary/10' : ''}`}
           style={{ animationDelay: `${Math.min(i, 8) * 40}ms` }}
         >
           <div className="flex items-start justify-between">
@@ -65,7 +65,7 @@ const CategoryTiles: React.FC<CategoryTilesProps> = ({ items, onOpen, selecting 
           </div>
           <p className="mt-3 text-[15px] font-semibold leading-tight text-slate-900 dark:text-white">{c.name}</p>
           <p className="mt-0.5 text-xs font-medium text-slate-500 dark:text-slate-400">
-            {allDone ? 'All done' : `${c.done} of ${c.total} done`}
+            {allDone ? <span className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-400">🏆 All done</span> : `${c.done} of ${c.total} done`}
           </p>
           <div className="mt-auto pt-3">
             {c.missed > 0 ? (

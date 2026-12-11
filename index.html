@@ -82,6 +82,99 @@
         .done-pop, .done-ring, .done-draw, .done-spark, .row-glow, .row-in { animation: none !important; }
         .done-ring, .done-spark { display: none; }
       }
+
+      /* Home header sky, by part of day */
+      .sky { background-size: 200% 200%; animation: sky-drift 18s ease-in-out infinite alternate; }
+      .sky-morning   { background-image: linear-gradient(160deg, #ff9a6b 0%, #f0718f 38%, #7b5cf0 100%); }
+      .sky-afternoon { background-image: linear-gradient(160deg, #38bdf8 0%, #4f7cf5 45%, #5b4be0 100%); }
+      .sky-evening   { background-image: linear-gradient(160deg, #f97362 0%, #c2418d 45%, #4c2a85 100%); }
+      .sky-night     { background-image: linear-gradient(160deg, #1e2a5a 0%, #20195a 50%, #0b1030 100%); }
+      @keyframes sky-drift { from { background-position: 0% 0%; } to { background-position: 100% 100%; } }
+      .sky-haze { position: absolute; inset: auto -10% -40% -10%; height: 70%; background: radial-gradient(ellipse at center, rgba(255,255,255,.14), transparent 65%); }
+
+      .sun { position: absolute; border-radius: 9999px; filter: blur(1px); }
+      .sun-morning { width: 96px; height: 96px; left: 50%; top: 18px; background: radial-gradient(circle, #fff6d6 0%, #ffd27a 45%, rgba(255,190,90,0) 70%); animation: sun-rise 6s cubic-bezier(.2,.7,.2,1) both, sun-glow 5s ease-in-out 6s infinite alternate; }
+      .sun-afternoon { width: 110px; height: 110px; right: -10px; top: -20px; background: radial-gradient(circle, #ffffff 0%, #fff3b0 40%, rgba(255,240,170,0) 70%); animation: sun-glow 4s ease-in-out infinite alternate; }
+      .sun-evening { width: 110px; height: 110px; left: 54%; top: 36px; background: radial-gradient(circle, #ffe0a3 0%, #ff8a5c 45%, rgba(255,110,80,0) 70%); animation: sun-set 8s cubic-bezier(.3,.6,.3,1) both, sun-glow 5s ease-in-out 8s infinite alternate; }
+      @keyframes sun-rise { from { transform: translateY(60px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+      @keyframes sun-set  { from { transform: translateY(-36px); opacity: .7; } to { transform: translateY(0); opacity: 1; } }
+      @keyframes sun-glow { from { transform: scale(1); opacity: .9; } to { transform: scale(1.08); opacity: 1; } }
+      .sun-rays { position: absolute; right: -90px; top: -110px; width: 290px; height: 290px; opacity: .22;
+        background: repeating-conic-gradient(from 0deg, rgba(255,255,255,.9) 0deg 4deg, transparent 4deg 22deg);
+        -webkit-mask: radial-gradient(circle, transparent 22%, #000 30%, transparent 70%); mask: radial-gradient(circle, transparent 22%, #000 30%, transparent 70%);
+        animation: spin 60s linear infinite; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+
+      .cloud { position: absolute; height: 26px; border-radius: 9999px; background: rgba(255,255,255,.18); filter: blur(2px); }
+      .cloud::before, .cloud::after { content: ''; position: absolute; border-radius: 9999px; background: inherit; }
+      .cloud::before { width: 34px; height: 34px; left: 14px; top: -16px; }
+      .cloud::after  { width: 26px; height: 26px; left: 38px; top: -10px; }
+      .cloud-a { width: 90px; top: 22%; left: -100px; animation: drift 55s linear infinite; }
+      .cloud-b { width: 70px; top: 58%; left: -100px; opacity: .7; animation: drift 75s linear -30s infinite; }
+      @keyframes drift { to { transform: translateX(calc(100vw + 220px)); } }
+
+      .star { position: absolute; border-radius: 9999px; background: #fff; box-shadow: 0 0 6px rgba(255,255,255,.8); animation: twinkle 3.2s ease-in-out infinite; }
+      @keyframes twinkle { 0%,100% { opacity: .25; transform: scale(.8); } 50% { opacity: 1; transform: scale(1.15); } }
+      .moon { position: absolute; left: 56%; top: 22px; width: 54px; height: 54px; border-radius: 9999px; background: #fdf6d8;
+        box-shadow: inset -10px -6px 0 0 #e9dcae, 0 0 40px 8px rgba(253,246,216,.35); animation: sun-glow 6s ease-in-out infinite alternate; }
+      .shooting-star { position: absolute; top: 12%; left: 10%; width: 90px; height: 2px; border-radius: 9999px; opacity: 0;
+        background: linear-gradient(90deg, rgba(255,255,255,0), #fff); transform: rotate(18deg); animation: shoot 9s ease-in 3s infinite; }
+      @keyframes shoot { 0% { opacity: 0; transform: translate(0,0) rotate(18deg); } 3% { opacity: 1; } 10% { opacity: 0; transform: translate(260px, 85px) rotate(18deg); } 100% { opacity: 0; } }
+
+      /* Quote of the day card, tinted to match the sky */
+      .quote-card { animation: quote-in .7s cubic-bezier(.2,.7,.2,1) both; position: relative; overflow: hidden; }
+      .quote-card::after { content: ''; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 30%, rgba(255,255,255,.18) 50%, transparent 70%); transform: translateX(-100%); animation: sheen 7s ease-in-out 1.2s infinite; }
+      .quote-morning   { background: linear-gradient(135deg, rgba(255,214,150,.28), rgba(255,255,255,.08)); }
+      .quote-afternoon { background: linear-gradient(135deg, rgba(186,230,253,.28), rgba(255,255,255,.08)); }
+      .quote-evening   { background: linear-gradient(135deg, rgba(254,180,150,.26), rgba(255,255,255,.07)); }
+      .quote-night     { background: linear-gradient(135deg, rgba(165,180,252,.22), rgba(255,255,255,.05)); }
+      @keyframes quote-in { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: none; } }
+      @keyframes sheen { 0%, 70% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
+      @media (prefers-reduced-motion: reduce) {
+        .sky, .sun, .sun-rays, .cloud, .star, .moon, .shooting-star, .quote-card, .quote-card::after { animation: none !important; }
+      }
+
+      /* Celebrations */
+      .confetti-bit { position: absolute; left: 0; top: 0; opacity: 0; animation: confetti-fly 1.4s cubic-bezier(.15,.6,.35,1) forwards; }
+      @keyframes confetti-fly {
+        0% { opacity: 1; transform: translate(0,0) rotate(0); }
+        55% { opacity: 1; transform: translate(var(--x), var(--y)) rotate(calc(var(--r) * .6)); }
+        100% { opacity: 0; transform: translate(calc(var(--x) * 1.15), calc(var(--y) * -0.2 + 160px)) rotate(var(--r)); }
+      }
+      .celebrate-pop { animation: celebrate-pop .55s cubic-bezier(.2,.9,.3,1.35) both; }
+      @keyframes celebrate-pop { from { opacity: 0; transform: scale(.7) translateY(12px); } to { opacity: 1; transform: none; } }
+      .trophy-bounce { animation: trophy-bounce 1.6s ease-in-out .4s infinite; }
+      @keyframes trophy-bounce { 0%,100% { transform: translateY(0) rotate(0); } 25% { transform: translateY(-6px) rotate(-6deg); } 50% { transform: translateY(0) rotate(0); } 75% { transform: translateY(-3px) rotate(5deg); } }
+      .celebrate-rays { position: absolute; left: 50%; top: 60px; width: 420px; height: 420px; margin: -210px 0 0 -210px; opacity: .5;
+        background: repeating-conic-gradient(from 0deg, rgba(251,191,36,.35) 0deg 8deg, transparent 8deg 24deg); animation: spin 18s linear infinite;
+        -webkit-mask: radial-gradient(circle, #000 0%, transparent 60%); mask: radial-gradient(circle, #000 0%, transparent 60%); }
+      /* An all-done tile keeps a soft moving shine so finished categories feel rewarding. */
+      .tile-done { position: relative; overflow: hidden; }
+      .tile-done::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(110deg, transparent 35%, rgba(255,255,255,.55) 50%, transparent 65%); transform: translateX(-120%); animation: sheen 5s ease-in-out 1s infinite; }
+      @media (prefers-reduced-motion: reduce) {
+        .confetti-bit, .celebrate-rays, .trophy-bounce, .tile-done::after { animation: none !important; }
+        .confetti-bit { display: none; }
+      }
+
+      /* Weather layer */
+      .cloud-c { width: 120px; top: 8%; left: -130px; opacity: .9; background: rgba(255,255,255,.26); animation: drift 40s linear -12s infinite; }
+      .cloud-d { width: 100px; top: 40%; left: -130px; background: rgba(255,255,255,.22); animation: drift 48s linear -30s infinite; }
+      .sun-dim { opacity: .45 !important; filter: blur(4px); }
+      .rain-drop { position: absolute; top: -20px; width: 1.5px; height: 16px; border-radius: 2px; background: linear-gradient(rgba(255,255,255,0), rgba(255,255,255,.75)); animation: rain-fall linear infinite; }
+      @keyframes rain-fall { from { transform: translate(0, 0) rotate(12deg); } to { transform: translate(-40px, 340px) rotate(12deg); } }
+      .snow-flake { position: absolute; top: -10px; width: 5px; height: 5px; border-radius: 9999px; background: rgba(255,255,255,.9); animation: snow-fall linear infinite; }
+      @keyframes snow-fall { 0% { transform: translate(0, 0); } 50% { transform: translate(14px, 170px); } 100% { transform: translate(-8px, 340px); } }
+      .fog-band { position: absolute; left: -30%; width: 160%; height: 38px; border-radius: 9999px; background: rgba(255,255,255,.16); filter: blur(10px); animation: fog-move 14s ease-in-out infinite alternate; }
+      .fog-a { top: 30%; } .fog-b { top: 62%; animation-delay: -7s; }
+      @keyframes fog-move { from { transform: translateX(-8%); } to { transform: translateX(8%); } }
+      .lightning { position: absolute; inset: 0; background: rgba(255,255,255,.55); opacity: 0; animation: flash 7s linear infinite; }
+      @keyframes flash { 0%, 90%, 94%, 100% { opacity: 0; } 91%, 93% { opacity: .5; } 92% { opacity: .1; } }
+      .weather-icon { animation: icon-breathe 3s ease-in-out infinite; }
+      @keyframes icon-breathe { 0%,100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-1px) scale(1.08); } }
+      @media (prefers-reduced-motion: reduce) {
+        .rain-drop, .snow-flake, .fog-band, .lightning, .weather-icon, .cloud-c, .cloud-d { animation: none !important; }
+        .rain-drop, .snow-flake, .lightning { display: none; }
+      }
     </style>
   <script type="importmap">
 {
