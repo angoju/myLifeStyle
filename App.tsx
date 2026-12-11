@@ -1,16 +1,17 @@
 
 import React, { useState, useEffect, useCallback, Suspense, lazy } from 'react';
 import { BarChart3, Home, Settings, CalendarDays, Bell, Plus, X, Sparkles, Flame, Loader2, CheckCheck, Pill, ArrowLeft, Pencil, Trash2, ListChecks } from 'lucide-react';
-import { Habit, DailyLog, HabitStatus, QuoteResponse, User, CategoryDef } from './types';
+import { Habit, DailyLog, HabitStatus, User, CategoryDef } from './types';
 import { getHabits, saveHabits, getTodayLogs, getLogs, saveLog, deleteLog, updateLogValue, getSettings, saveSettings, setCurrentUserId, clearUserCache, getLocalDate, initCategories, getCategories, getCategoryKind, getHabitStreak, getOverallStreak, isMedicineHabit, getMedicineAdherence, getStreakFor, updateCategory, getCategoryIdByName } from './services/storageService';
 import { refreshPushOwner, forgetPushOnSignOut, pushActiveHere } from './services/pushService';
 import { scheduleReminders, clearReminders, showSystemNotification, requestNotificationPermission, registerServiceWorker, msUntilMidnight } from './services/reminderService';
-import { fetchMotivationalQuote } from './services/geminiService';
+import { dayPartOf, greetingFor, quoteOfTheDay, DayPart } from './services/quotes';
 import { supabase } from './services/supabaseClient';
 import { toAppUser, signOut, deleteMyAccount } from './services/authService';
 import { startSync, stopSync, refreshFromCloud, scrubLegacyPasswords, onSyncStatus, SyncStatus } from './services/syncService';
 import { formatFrequency } from './constants';
 import HabitRow from './components/HabitRow';
+import HeaderScene from './components/HeaderScene';
 import CategoryTiles, { CategorySummary } from './components/CategoryTiles';
 import AuthScreen from './components/AuthScreen';
 import SettingsScreen from './components/SettingsScreen';
@@ -50,7 +51,7 @@ export default function App() {
   const [habits, setHabits] = useState<Habit[]>([]);
   const [logs, setLogs] = useState<DailyLog[]>([]);
   const [darkMode, setDarkMode] = useState(false);
-  const [quote, setQuote] = useState<QuoteResponse | null>(null);
+  const [quoteHiddenFor, setQuoteHiddenFor] = useState(() => localStorage.getItem('lc_quote_hidden') || '');
   const [categories, setCategories] = useState<CategoryDef[]>([]);
   const [allLogs, setAllLogs] = useState<DailyLog[]>([]);
   const [notificationsOn, setNotificationsOn] = useState(true);
@@ -61,8 +62,12 @@ export default function App() {
   // Re-render every minute so "missed" / "up next" stay current.
   const [, setMinuteTick] = useState(0);
   useEffect(() => {
-    const t = window.setInterval(() => setMinuteTick(n => n + 1), 60000);
-    return () => window.clearInterval(t);
+    const bump = () => setMinuteTick(n => n + 1);
+    const t = window.setInterval(bump, 60000);
+    const onShow = () => { if (document.visibilityState === 'visible') bump(); };
+    document.addEventListener('visibilitychange', onShow);
+    window.addEventListener('focus', bump);
+    return () => { window.clearInterval(t); document.removeEventListener('visibilitychange', onShow); window.removeEventListener('focus', bump); };
   }, []);
   const [reminderBanner, setReminderBanner] = useState<Habit | null>(null);
   
@@ -76,7 +81,6 @@ export default function App() {
     setCurrentUser(null);
     setHabits([]);
     setLogs([]);
-    setQuote(null);
     setAllLogs([]);
     setCategories([]);
     setReminderBanner(null);
@@ -156,9 +160,6 @@ export default function App() {
     setLogs(getTodayLogs());
     setAllLogs(getLogs());
 
-    const hour = new Date().getHours();
-    const context = hour < 12 ? 'morning' : 'evening';
-    if (!quote) fetchMotivationalQuote(context).then(setQuote);
   };
 
   // Roll over to the new day at midnight if the app is left open.
@@ -352,7 +353,12 @@ export default function App() {
   if (!currentUser) return <AuthScreen />;
 
   const hour = new Date().getHours();
-  const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  // Greeting, quote and header scene follow the device clock (its own time zone) and change live.
+  const dayPart: DayPart = dayPartOf();
+  const greeting = greetingFor(dayPart);
+  const quoteKey = `${getLocalDate()}|${dayPart}`;
+  const quote = quoteHiddenFor === quoteKey ? null : quoteOfTheDay(new Date(), dayPart);
+  const hideQuote = () => { localStorage.setItem('lc_quote_hidden', quoteKey); setQuoteHiddenFor(quoteKey); };
   const doneCount = distinctCompletedHabits.size;
   // Streak counts regular habits only; medicines show how many doses were taken this week.
   const regularIds = new Set<string>(habits.filter(h => !isMedicineHabit(h)).map(h => h.id));
@@ -441,9 +447,8 @@ export default function App() {
   return (
     <div className="min-h-[100dvh] flex flex-col bg-slate-50 dark:bg-dark w-full transition-colors duration-300">
       {activeTab === 'home' && (
-        <header className="relative overflow-hidden px-5 pt-12 pb-8 bg-gradient-to-br from-primary-600 via-primary-700 to-secondary text-white rounded-b-[2rem] shadow-lift">
-          <div className="pointer-events-none absolute -top-24 -right-16 h-64 w-64 rounded-full bg-white/10 blur-2xl" />
-          <div className="pointer-events-none absolute -bottom-20 -left-10 h-48 w-48 rounded-full bg-fuchsia-400/20 blur-2xl" />
+        <header className={`sky sky-${dayPart} relative overflow-hidden px-5 pt-12 pb-8 text-white rounded-b-[2rem] shadow-lift`}>
+          <HeaderScene part={dayPart} />
           <div className="relative max-w-2xl mx-auto">
             <div className="flex justify-between items-start gap-4">
               <div className="min-w-0">
@@ -484,12 +489,12 @@ export default function App() {
               </div>
             </div>
             {quote && (
-              <div className="mt-6 flex items-start gap-3 rounded-2xl bg-white/10 p-4 ring-1 ring-white/15 backdrop-blur">
-                <Sparkles size={16} className="mt-0.5 shrink-0 text-amber-200" />
-                <p className="flex-1 text-sm leading-relaxed text-white/90">
-                  "{quote.quote}"{quote.author && <span className="block mt-1 text-xs font-semibold text-white/60 not-italic">— {quote.author}</span>}
-                </p>
-                <button onClick={() => setQuote(null)} aria-label="Dismiss quote" className="rounded-full p-1 text-white/60 hover:bg-white/10 hover:text-white"><X size={14} /></button>
+              <div key={quoteKey} className={`quote-card quote-${dayPart} mt-6 flex items-start gap-3 rounded-2xl p-4 ring-1 ring-white/20 backdrop-blur-md`}>
+                <div className="min-w-0 flex-1"><p className="mb-1 text-[10px] font-bold uppercase tracking-[0.18em] text-white/60">Quote of the day</p>
+                <p className="text-[15px] font-medium leading-relaxed text-white">
+                  “{quote.quote}”{quote.author && <span className="block mt-1.5 text-xs font-semibold text-white/70">— {quote.author}</span>}
+                </p></div>
+                <button onClick={hideQuote} aria-label="Dismiss quote" className="rounded-full p-1 text-white/60 hover:bg-white/10 hover:text-white"><X size={14} /></button>
               </div>
             )}
           </div>
