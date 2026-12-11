@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect, useCallback, Suspense, lazy } from 'react';
-import { BarChart3, Home, Settings, CalendarDays, Bell, Plus, X, Sparkles, Flame, Loader2, CheckCheck, Pill } from 'lucide-react';
+import { BarChart3, Home, Settings, CalendarDays, Bell, Plus, X, Sparkles, Flame, Loader2, CheckCheck, Pill, ArrowLeft } from 'lucide-react';
 import { Habit, DailyLog, HabitStatus, QuoteResponse, User, CategoryDef } from './types';
 import { getHabits, saveHabits, getTodayLogs, getLogs, saveLog, deleteLog, updateLogValue, getSettings, saveSettings, setCurrentUserId, clearUserCache, getLocalDate, initCategories, getCategories, getCategoryKind, getHabitStreak, getOverallStreak, isMedicineHabit, getMedicineAdherence, getStreakFor } from './services/storageService';
 import { refreshPushOwner, forgetPushOnSignOut, pushActiveHere } from './services/pushService';
@@ -11,6 +11,7 @@ import { toAppUser, signOut, deleteMyAccount } from './services/authService';
 import { startSync, stopSync, refreshFromCloud, scrubLegacyPasswords, onSyncStatus, SyncStatus } from './services/syncService';
 import { formatFrequency } from './constants';
 import HabitRow from './components/HabitRow';
+import CategoryTiles, { CategorySummary } from './components/CategoryTiles';
 import AuthScreen from './components/AuthScreen';
 import SettingsScreen from './components/SettingsScreen';
 import HabitEditor from './components/HabitEditor';
@@ -54,6 +55,7 @@ export default function App() {
   const [allLogs, setAllLogs] = useState<DailyLog[]>([]);
   const [notificationsOn, setNotificationsOn] = useState(true);
   const [today, setToday] = useState(getLocalDate());
+  const [openCategory, setOpenCategory] = useState<string | null>(null);
   // Re-render every minute so "missed" / "up next" stay current.
   const [, setMinuteTick] = useState(0);
   useEffect(() => {
@@ -350,6 +352,31 @@ export default function App() {
   const minutesOf = (t: string) => parseInt(t.slice(0, 2), 10) * 60 + parseInt(t.slice(3, 5), 10);
   const isOverdue = (h: Habit) => minutesOf(nowHHMM) - minutesOf(h.time) >= 30;
   const doneAtOf = (h: Habit) => logs.filter(l => l.habitId === h.id && l.status === HabitStatus.COMPLETED).reduce((m, l) => Math.min(m, l.timestamp), Infinity);
+  const statusOfHabit = (h: Habit) => {
+    const done = logs.some(l => l.habitId === h.id && l.status === HabitStatus.COMPLETED);
+    return done ? HabitStatus.COMPLETED : logs.find(l => l.habitId === h.id)?.status;
+  };
+  // Today's categories, in the user's category order.
+  const catOrder = categories.map(c => c.name);
+  const todayCategories = [...new Set<string>(activeHabits.map(h => h.category))]
+    .sort((a, b) => (catOrder.indexOf(a) + 1 || 999) - (catOrder.indexOf(b) + 1 || 999));
+  const currentCategory = openCategory && todayCategories.includes(openCategory) ? openCategory : null;
+  const showCategoryTiles = !currentCategory && todayCategories.length > 1;
+  const listHabits = currentCategory ? activeHabits.filter(h => h.category === currentCategory) : activeHabits;
+  const categorySummaries: CategorySummary[] = todayCategories.map(name => {
+    const list = activeHabits.filter(h => h.category === name);
+    const st = list.map(statusOfHabit);
+    const next = list.find(h => !statusOfHabit(h) && h.time >= nowHHMM);
+    return {
+      name,
+      total: list.length,
+      done: st.filter(x => x === HabitStatus.COMPLETED).length,
+      skipped: st.filter(x => x === HabitStatus.SKIPPED).length,
+      missed: list.filter(h => !statusOfHabit(h) && isOverdue(h)).length,
+      next: next ? { title: next.title, time: next.time } : undefined,
+    };
+  });
+  const editHabit = (h: Habit) => { setEditingHabit(h); setIsEditorOpen(true); };
   const pendingHabits = activeHabits.filter(h => !logs.some(l => l.habitId === h.id));
   const nextHabit = pendingHabits.find(h => h.time >= `${String(hour).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`);
   const ringR = 34, ringC = 2 * Math.PI * ringR;
@@ -434,18 +461,29 @@ export default function App() {
                         <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold tabular-nums text-slate-600 dark:bg-white/[0.06] dark:text-slate-300">{nextHabit.time}</span>
                       </div>
                     )}
-                    <div className="flex justify-between items-center px-1 pt-2">
+                    {currentCategory ? (
+                      <div className="flex items-center gap-2 pt-2">
+                        <button onClick={() => setOpenCategory(null)} aria-label="Back to all categories" className="icon-btn"><ArrowLeft size={18} /></button>
+                        <h2 className="flex-1 truncate text-lg font-bold tracking-tight text-slate-900 dark:text-white">{currentCategory}</h2>
+                        <button onClick={() => { setEditingHabit({ category: currentCategory }); setIsEditorOpen(true); }} className="inline-flex items-center gap-1.5 rounded-full bg-primary-50 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary-100 dark:bg-primary/15 dark:text-primary-400 transition active:scale-95">
+                          <Plus size={14} strokeWidth={2.5} /> Add
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex justify-between items-center px-1 pt-2">
                         <h2 className="section-title">Today's routine</h2>
                         <button onClick={openNewHabit} className="inline-flex items-center gap-1.5 rounded-full bg-primary-50 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary-100 dark:bg-primary/15 dark:text-primary-400 transition active:scale-95">
                           <Plus size={14} strokeWidth={2.5} /> New habit
                         </button>
-                    </div>
+                      </div>
+                    )}
+                    {showCategoryTiles && <CategoryTiles items={categorySummaries} onOpen={name => { setOpenCategory(name); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />}
+                    {!showCategoryTiles && (
+                    <>
+                    {currentCategory && <p className="-mt-1 px-1 text-xs text-slate-400">Tap a habit to edit or delete it.</p>}
                     <div className="space-y-3.5">
-                      {groupByTime(activeHabits).map(({ time, items }, gi) => {
-                        const statusOf = (h: Habit) => {
-                          const done = logs.some(l => l.habitId === h.id && l.status === HabitStatus.COMPLETED);
-                          return done ? HabitStatus.COMPLETED : logs.find(l => l.habitId === h.id)?.status;
-                        };
+                      {groupByTime(listHabits).map(({ time, items }, gi) => {
+                        const statusOf = statusOfHabit;
                         const doneN = items.filter(h => statusOf(h) === HabitStatus.COMPLETED).length;
                         const skippedN = items.filter(h => statusOf(h) === HabitStatus.SKIPPED).length;
                         const pendingSimple = items.filter(h => !statusOf(h) && getCategoryKind(h.category, categories) === 'simple');
@@ -457,7 +495,7 @@ export default function App() {
                                 {items.map(habit => {
                                   const habitLogs = logs.filter(l => l.habitId === habit.id && l.status === HabitStatus.COMPLETED);
                                   return (
-                                    <HabitRow key={habit.id} index={0} timeBadge={time} isMedicine={isMedicineHabit(habit)} doneAt={Number.isFinite(doneAtOf(habit)) ? doneAtOf(habit) : undefined} overdue={!statusOf(habit) && isOverdue(habit)} habit={habit} kind={getCategoryKind(habit.category, categories)} streak={getHabitStreak(habit, allLogs)} status={statusOf(habit)} logs={habitLogs} loggedValue={habitLogs.reduce((sum, l) => sum + (l.value || 0), 0)} onAction={handleHabitAction} onUpdateLog={handleUpdateLog} onDeleteLog={handleDeleteLog} />
+                                    <HabitRow key={habit.id} index={0} timeBadge={time} onEdit={editHabit} isMedicine={isMedicineHabit(habit)} doneAt={Number.isFinite(doneAtOf(habit)) ? doneAtOf(habit) : undefined} overdue={!statusOf(habit) && isOverdue(habit)} habit={habit} kind={getCategoryKind(habit.category, categories)} streak={getHabitStreak(habit, allLogs)} status={statusOf(habit)} logs={habitLogs} loggedValue={habitLogs.reduce((sum, l) => sum + (l.value || 0), 0)} onAction={handleHabitAction} onUpdateLog={handleUpdateLog} onDeleteLog={handleDeleteLog} />
                                   );
                                 })}
                               </ul>
@@ -482,7 +520,7 @@ export default function App() {
                                 const habitLogs = logs.filter(l => l.habitId === habit.id && l.status === HabitStatus.COMPLETED);
                                 const totalValue = habitLogs.reduce((sum, l) => sum + (l.value || 0), 0);
                                 return (
-                                  <HabitRow key={habit.id} index={i} isMedicine={isMedicineHabit(habit)} doneAt={Number.isFinite(doneAtOf(habit)) ? doneAtOf(habit) : undefined} overdue={!statusOf(habit) && isOverdue(habit)} habit={habit} kind={getCategoryKind(habit.category, categories)} streak={getHabitStreak(habit, allLogs)} status={statusOf(habit)} logs={habitLogs} loggedValue={totalValue} onAction={handleHabitAction} onUpdateLog={handleUpdateLog} onDeleteLog={handleDeleteLog} />
+                                  <HabitRow key={habit.id} index={i} onEdit={editHabit} isMedicine={isMedicineHabit(habit)} doneAt={Number.isFinite(doneAtOf(habit)) ? doneAtOf(habit) : undefined} overdue={!statusOf(habit) && isOverdue(habit)} habit={habit} kind={getCategoryKind(habit.category, categories)} streak={getHabitStreak(habit, allLogs)} status={statusOf(habit)} logs={habitLogs} loggedValue={totalValue} onAction={handleHabitAction} onUpdateLog={handleUpdateLog} onDeleteLog={handleDeleteLog} />
                                 );
                               })}
                             </ul>
@@ -491,6 +529,8 @@ export default function App() {
                         );
                       })}
                     </div>
+                    </>
+                    )}
                 </>
               ) : (
                  <div className="surface flex flex-col items-center justify-center text-center px-6 py-14 mt-2 animate-in fade-in zoom-in duration-300">
