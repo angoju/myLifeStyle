@@ -183,6 +183,10 @@
       .nav-hump { clip-path: inset(0 0 48% 0); box-shadow: 0 -6px 16px -8px rgba(15,23,42,.18); }
       @keyframes nav-pulse { 0% { box-shadow: 0 0 0 0 rgba(99,102,241,.45); } 70%, 100% { box-shadow: 0 0 0 12px rgba(99,102,241,0); } }
       @media (prefers-reduced-motion: reduce) { .nav-add::before { animation: none; display: none; } }
+
+      .badge-pop { animation: badge-pop .45s cubic-bezier(.2,.9,.3,1.4) both; }
+      @keyframes badge-pop { from { transform: scale(0); } to { transform: scale(1); } }
+      @media (prefers-reduced-motion: reduce) { .badge-pop { animation: none; } }
     </style>
   <script type="importmap">
 {
