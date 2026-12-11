@@ -133,6 +133,28 @@
       @media (prefers-reduced-motion: reduce) {
         .sky, .sun, .sun-rays, .cloud, .star, .moon, .shooting-star, .quote-card, .quote-card::after { animation: none !important; }
       }
+
+      /* Celebrations */
+      .confetti-bit { position: absolute; left: 0; top: 0; opacity: 0; animation: confetti-fly 1.4s cubic-bezier(.15,.6,.35,1) forwards; }
+      @keyframes confetti-fly {
+        0% { opacity: 1; transform: translate(0,0) rotate(0); }
+        55% { opacity: 1; transform: translate(var(--x), var(--y)) rotate(calc(var(--r) * .6)); }
+        100% { opacity: 0; transform: translate(calc(var(--x) * 1.15), calc(var(--y) * -0.2 + 160px)) rotate(var(--r)); }
+      }
+      .celebrate-pop { animation: celebrate-pop .55s cubic-bezier(.2,.9,.3,1.35) both; }
+      @keyframes celebrate-pop { from { opacity: 0; transform: scale(.7) translateY(12px); } to { opacity: 1; transform: none; } }
+      .trophy-bounce { animation: trophy-bounce 1.6s ease-in-out .4s infinite; }
+      @keyframes trophy-bounce { 0%,100% { transform: translateY(0) rotate(0); } 25% { transform: translateY(-6px) rotate(-6deg); } 50% { transform: translateY(0) rotate(0); } 75% { transform: translateY(-3px) rotate(5deg); } }
+      .celebrate-rays { position: absolute; left: 50%; top: 60px; width: 420px; height: 420px; margin: -210px 0 0 -210px; opacity: .5;
+        background: repeating-conic-gradient(from 0deg, rgba(251,191,36,.35) 0deg 8deg, transparent 8deg 24deg); animation: spin 18s linear infinite;
+        -webkit-mask: radial-gradient(circle, #000 0%, transparent 60%); mask: radial-gradient(circle, #000 0%, transparent 60%); }
+      /* An all-done tile keeps a soft moving shine so finished categories feel rewarding. */
+      .tile-done { position: relative; overflow: hidden; }
+      .tile-done::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(110deg, transparent 35%, rgba(255,255,255,.55) 50%, transparent 65%); transform: translateX(-120%); animation: sheen 5s ease-in-out 1s infinite; }
+      @media (prefers-reduced-motion: reduce) {
+        .confetti-bit, .celebrate-rays, .trophy-bounce, .tile-done::after { animation: none !important; }
+        .confetti-bit { display: none; }
+      }
     </style>
   <script type="importmap">
 {

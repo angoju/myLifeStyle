@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect, useCallback, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 'react';
 import { BarChart3, Home, Settings, CalendarDays, Bell, Plus, X, Sparkles, Flame, Loader2, CheckCheck, Pill, ArrowLeft, Pencil, Trash2, ListChecks } from 'lucide-react';
 import { Habit, DailyLog, HabitStatus, User, CategoryDef } from './types';
 import { getHabits, saveHabits, getTodayLogs, getLogs, saveLog, deleteLog, updateLogValue, getSettings, saveSettings, setCurrentUserId, clearUserCache, getLocalDate, initCategories, getCategories, getCategoryKind, getHabitStreak, getOverallStreak, isMedicineHabit, getMedicineAdherence, getStreakFor, updateCategory, getCategoryIdByName } from './services/storageService';
@@ -12,6 +12,7 @@ import { startSync, stopSync, refreshFromCloud, scrubLegacyPasswords, onSyncStat
 import { formatFrequency } from './constants';
 import HabitRow from './components/HabitRow';
 import HeaderScene from './components/HeaderScene';
+import Celebration, { CelebrationKind } from './components/Celebration';
 import CategoryTiles, { CategorySummary } from './components/CategoryTiles';
 import AuthScreen from './components/AuthScreen';
 import SettingsScreen from './components/SettingsScreen';
@@ -341,6 +342,36 @@ export default function App() {
   const progressBase = activeHabits.length - skippedToday;
   const progress = progressBase > 0 ? Math.min(100, Math.round((distinctCompletedHabits.size / progressBase) * 100)) : 0;
 
+  // Celebrate when a category, or the whole day, becomes all done (not when the app opens already done).
+  const [celebration, setCelebration] = useState<CelebrationKind | null>(null);
+  const endCelebration = useCallback(() => setCelebration(null), []);
+  const doneSnapshot = useRef<{ key: string; cats: Set<string>; day: boolean } | null>(null);
+  useEffect(() => {
+    if (!currentUser) return;
+    const doneIds = new Set(logs.filter(l => l.status === HabitStatus.COMPLETED).map(l => l.habitId));
+    const skipIds = new Set(logs.filter(l => l.status === HabitStatus.SKIPPED).map(l => l.habitId));
+    const byCat = new Map<string, Habit[]>();
+    activeHabits.forEach(h => byCat.set(h.category, [...(byCat.get(h.category) || []), h]));
+    const allDone = (list: Habit[]) => { const c = list.filter(h => doneIds.has(h.id) || !skipIds.has(h.id)); return c.length > 0 && c.every(h => doneIds.has(h.id)); };
+    const cats = new Set([...byCat].filter(([, list]) => allDone(list)).map(([name]) => name));
+    const day = allDone(activeHabits);
+    const key = `${currentUser.id}|${today}`;
+    const prev = doneSnapshot.current;
+    doneSnapshot.current = { key, cats, day };
+    if (!prev || prev.key !== key) return; // first look at this day: nothing to celebrate yet
+    const counted = activeHabits.filter(h => doneIds.has(h.id) || !skipIds.has(h.id)).length;
+    if (day && !prev.day) {
+      if (localStorage.getItem('lc_celebrated_day') === key) return;
+      localStorage.setItem('lc_celebrated_day', key);
+      const regular = new Set<string>(habits.filter(h => !isMedicineHabit(h)).map(h => h.id));
+      setCelebration({ type: 'day', count: counted, streak: regular.size ? getStreakFor(regular, allLogs) : null });
+      return;
+    }
+    const fresh = [...cats].find(c => !prev.cats.has(c));
+    if (fresh && byCat.size > 1) setCelebration({ type: 'category', name: fresh, count: byCat.get(fresh)!.length });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [logs, habits, today, currentUser]);
+
   if (recovering) return <AuthScreen initialView="reset" onPasswordUpdated={() => { setRecovering(false); alert('Password updated.'); }} />;
   if (!authReady) {
     return (
@@ -650,6 +681,8 @@ export default function App() {
       </nav>
 
       {isEditorOpen && <HabitEditor key={editorKey} initialHabit={editingHabit} onSave={saveHabit} onDelete={deleteHabit} onClose={() => setIsEditorOpen(false)} onCategoriesChanged={refreshHabits} />}
+
+      {celebration && <Celebration kind={celebration} onDone={endCelebration} />}
 
       {reminderBanner && (
         <div className="fixed top-4 left-4 right-4 z-[70] max-w-md mx-auto surface !rounded-2xl !shadow-2xl p-4 flex items-center gap-3 animate-in slide-in-from-top-4">
