@@ -13,9 +13,20 @@ const safeGet = (key: string): string | null => {
   }
 };
 
+// Called after any write to the signed-in user's data, so it can be synced to the cloud.
+type WriteListener = (key: string) => void;
+let writeListener: WriteListener | null = null;
+export const setWriteListener = (fn: WriteListener | null) => { writeListener = fn; };
+
+const notifyWrite = (key: string) => {
+  const uid = safeGet(CURRENT_USER_KEY);
+  if (writeListener && uid && key.startsWith(`lc_${uid}_`)) writeListener(key);
+};
+
 const safeSet = (key: string, value: string) => {
   try {
     localStorage.setItem(key, value);
+    notifyWrite(key);
   } catch (e) {}
 };
 
@@ -34,55 +45,43 @@ export const getCurrentUserId = (): string | null => {
   return safeGet(CURRENT_USER_KEY);
 };
 
+// Points the local data cache at a signed-in cloud account (or clears it on sign-out).
+export const setCurrentUserId = (userId: string | null) => {
+  try {
+    if (userId) localStorage.setItem(CURRENT_USER_KEY, userId);
+    else localStorage.removeItem(CURRENT_USER_KEY);
+  } catch (e) {}
+};
+
+// Keys that make up one user's data, synced as a single record.
+export const USER_DATA_KEYS = ['habits', 'logs', 'categories', 'settings', 'migrations'] as const;
+export type UserDataKey = typeof USER_DATA_KEYS[number];
+
+export const readUserBlob = (userId: string): Partial<Record<UserDataKey, unknown>> => {
+  const out: Partial<Record<UserDataKey, unknown>> = {};
+  USER_DATA_KEYS.forEach(k => {
+    const raw = safeGet(`lc_${userId}_${k}`);
+    if (raw !== null) { try { out[k] = JSON.parse(raw); } catch {} }
+  });
+  return out;
+};
+
+// Writes without notifying the sync listener (used when the data came from the cloud).
+export const writeUserBlob = (userId: string, blob: Partial<Record<UserDataKey, unknown>>) => {
+  USER_DATA_KEYS.forEach(k => {
+    if (blob[k] === undefined || blob[k] === null) return;
+    try { localStorage.setItem(`lc_${userId}_${k}`, JSON.stringify(blob[k])); } catch {}
+  });
+};
+
+export const clearUserCache = (userId: string) => {
+  USER_DATA_KEYS.forEach(k => { try { localStorage.removeItem(`lc_${userId}_${k}`); } catch {} });
+  try { localStorage.removeItem(`lc_${userId}_dirty`); } catch {}
+};
+
 export const getUsers = (): User[] => {
   const stored = safeGet(USERS_KEY);
   return stored ? JSON.parse(stored) : [];
-};
-
-export const registerUser = (name: string, email: string, password?: string, authType: 'email' | 'google' | 'apple' = 'email'): User => {
-  const users = getUsers();
-  if (users.find(u => u.email.toLowerCase() === email.trim().toLowerCase())) throw new Error("User already exists");
-
-  const newUser: User = {
-    id: Math.random().toString(36).substr(2, 9),
-    name, email: email.trim(), password, authType, createdAt: Date.now()
-  };
-
-  users.push(newUser);
-  safeSet(USERS_KEY, JSON.stringify(users));
-  safeSet(`lc_${newUser.id}_habits`, JSON.stringify([]));
-  
-  return newUser;
-};
-
-export const authenticateUser = (email: string, password?: string): User => {
-  const users = getUsers();
-  const user = users.find(u => u.email.toLowerCase() === email.trim().toLowerCase());
-  if (!user) throw new Error("User not found");
-  if (user.authType === 'email' && password && user.password !== password) throw new Error("Invalid password");
-  return user;
-};
-
-export const loginUser = (userId: string) => {
-  safeSet(CURRENT_USER_KEY, userId);
-  // Trigger category migration on login
-  initCategories();
-};
-
-export const logoutUser = () => {
-  localStorage.removeItem(CURRENT_USER_KEY);
-};
-
-export const deleteAccount = (userId: string) => {
-  const users = getUsers().filter(u => u.id !== userId);
-  safeSet(USERS_KEY, JSON.stringify(users));
-  localStorage.removeItem(`lc_${userId}_habits`);
-  localStorage.removeItem(`lc_${userId}_logs`);
-  localStorage.removeItem(`lc_${userId}_settings`);
-  localStorage.removeItem(`lc_${userId}_categories`);
-  localStorage.removeItem(`lc_${userId}_migrations`);
-  
-  if (getCurrentUserId() === userId) logoutUser();
 };
 
 const getUserKey = (baseKey: string): string => {

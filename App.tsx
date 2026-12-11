@@ -1,10 +1,13 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { BarChart3, Home, Settings, CalendarDays, Bell, Plus, X, Sparkles, Flame } from 'lucide-react';
+import { BarChart3, Home, Settings, CalendarDays, Bell, Plus, X, Sparkles, Flame, Loader2 } from 'lucide-react';
 import { Habit, DailyLog, HabitStatus, QuoteResponse, User, CategoryDef } from './types';
-import { getHabits, saveHabits, getTodayLogs, getLogs, saveLog, deleteLog, updateLogValue, getSettings, saveSettings, getCurrentUserId, getUsers, logoutUser, getLocalDate, initCategories, getCategories, getCategoryKind, getHabitStreak, getOverallStreak } from './services/storageService';
+import { getHabits, saveHabits, getTodayLogs, getLogs, saveLog, deleteLog, updateLogValue, getSettings, saveSettings, setCurrentUserId, clearUserCache, getLocalDate, initCategories, getCategories, getCategoryKind, getHabitStreak, getOverallStreak } from './services/storageService';
 import { scheduleReminders, clearReminders, showSystemNotification, requestNotificationPermission, registerServiceWorker, msUntilMidnight } from './services/reminderService';
 import { fetchMotivationalQuote } from './services/geminiService';
+import { supabase } from './services/supabaseClient';
+import { toAppUser, signOut, deleteMyAccount } from './services/authService';
+import { startSync, stopSync, refreshFromCloud, scrubLegacyPasswords, onSyncStatus, SyncStatus } from './services/syncService';
 import { formatFrequency } from './constants';
 import HabitCard from './components/HabitCard';
 import Dashboard from './components/Dashboard';
@@ -30,27 +33,67 @@ export default function App() {
   
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [editingHabit, setEditingHabit] = useState<Partial<Habit>>({});
+  const [authReady, setAuthReady] = useState(false);
+  const [recovering, setRecovering] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
 
-  const checkAuth = () => {
-    const userId = getCurrentUserId();
-    if (userId) {
-      const users = getUsers();
-      const user = users.find(u => u.id === userId);
-      if (user) {
-        setCurrentUser(user);
-        loadUserData();
-      } else {
-        setCurrentUser(null);
-      }
-    } else {
-      setCurrentUser(null);
-    }
+  const resetState = () => {
+    setCurrentUser(null);
+    setHabits([]);
+    setLogs([]);
+    setQuote(null);
+    setAllLogs([]);
+    setCategories([]);
+    setReminderBanner(null);
+    clearReminders();
+    setActiveTab('home');
   };
 
+  // Follow the Supabase session: sign-in loads (and syncs) that account's data.
   useEffect(() => {
     registerServiceWorker();
-    checkAuth();
+    scrubLegacyPasswords();
+    onSyncStatus(setSyncStatus);
+    if (!supabase) { setAuthReady(true); return; }
+
+    let activeId: string | null = null;
+    const handleSession = async (sessionUser: Parameters<typeof toAppUser>[0] | null) => {
+      if (sessionUser) {
+        if (activeId === sessionUser.id) return;
+        activeId = sessionUser.id;
+        const user = toAppUser(sessionUser);
+        setCurrentUserId(user.id);
+        await startSync(user);
+        setCurrentUser(user);
+        loadUserData();
+      } else if (activeId) {
+        activeId = null;
+        await stopSync({ flush: false });
+        setCurrentUserId(null);
+        resetState();
+      }
+      setAuthReady(true);
+    };
+
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY') setRecovering(true);
+      // Supabase advises not awaiting other Supabase calls inside this callback.
+      window.setTimeout(() => { handleSession(session?.user ?? null); }, 0);
+    });
+    return () => { data.subscription.unsubscribe(); onSyncStatus(null); };
   }, []);
+
+  // Pick up changes made on another device when the app comes back to the foreground.
+  useEffect(() => {
+    if (!currentUser) return;
+    const onVisible = async () => {
+      if (document.visibilityState !== 'visible') return;
+      if (await refreshFromCloud()) loadUserData();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => { document.removeEventListener('visibilitychange', onVisible); window.removeEventListener('focus', onVisible); };
+  }, [currentUser]);
 
   // Re-reads logs from storage; also keeps the full log list used for streaks in sync.
   const refreshLogs = useCallback(() => {
@@ -114,16 +157,28 @@ export default function App() {
     else document.documentElement.classList.remove('dark');
   }, [darkMode]);
 
-  const handleLogout = () => {
-    logoutUser();
-    setCurrentUser(null);
-    setHabits([]);
-    setLogs([]);
-    setQuote(null);
-    setAllLogs([]);
-    setReminderBanner(null);
-    clearReminders();
-    setActiveTab('home');
+  const handleLogout = async () => {
+    const uid = currentUser?.id;
+    await stopSync({ flush: true });
+    if (uid) clearUserCache(uid); // don't leave this account's data on a shared device
+    setCurrentUserId(null);
+    resetState();
+    await signOut();
+  };
+
+  const handleDeleteAccount = async () => {
+    if (!currentUser) return;
+    if (!confirm('Delete your account and all your habits and history? This cannot be undone.')) return;
+    try {
+      const uid = currentUser.id;
+      await stopSync({ flush: false });
+      await deleteMyAccount();
+      clearUserCache(uid);
+      setCurrentUserId(null);
+      resetState();
+    } catch (e: any) {
+      alert(e?.message || 'Could not delete the account. Please try again.');
+    }
   };
 
   const handleHabitAction = (habitId: string, status: HabitStatus, value?: number) => {
@@ -229,7 +284,16 @@ export default function App() {
   const progressBase = activeHabits.length - skippedToday;
   const progress = progressBase > 0 ? Math.round((distinctCompletedHabits.size / progressBase) * 100) : 0;
 
-  if (!currentUser) return <AuthScreen onLogin={checkAuth} />;
+  if (recovering) return <AuthScreen initialView="reset" onPasswordUpdated={() => { setRecovering(false); alert('Password updated.'); }} />;
+  if (!authReady) {
+    return (
+      <div className="min-h-[100dvh] flex flex-col items-center justify-center gap-3 bg-slate-50 dark:bg-dark text-slate-400">
+        <Loader2 size={28} className="animate-spin text-primary" />
+        <p className="text-sm font-medium">Loading your routine…</p>
+      </div>
+    );
+  }
+  if (!currentUser) return <AuthScreen />;
 
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
@@ -344,6 +408,7 @@ export default function App() {
         {activeTab === 'settings' && (
             <SettingsScreen
                 user={currentUser} habits={habits} darkMode={darkMode} onToggleTheme={toggleTheme} onLogout={handleLogout}
+                onDeleteAccount={handleDeleteAccount} syncStatus={syncStatus}
                 notificationsOn={notificationsOn} onToggleNotifications={toggleNotifications} onTestReminder={sendTestReminder}
                 onCategoriesChanged={refreshHabits}
                 onOpenEditor={(habit) => { setEditingHabit(habit || {}); setIsEditorOpen(true); }}
