@@ -701,10 +701,9 @@ export default function App() {
 
       <nav className={`fixed bottom-0 inset-x-0 z-30 px-4 pb-[max(env(safe-area-inset-bottom),12px)] pointer-events-none transition-transform duration-300 ease-out ${navHidden ? 'translate-y-[calc(100%+12px)]' : ''}`}>
         <div ref={navBarRef} className="relative pointer-events-auto mx-auto flex max-w-md items-center justify-between rounded-2xl border border-slate-200/70 bg-white/85 p-1.5 shadow-[0_8px_30px_-8px_rgba(15,23,42,0.25)] backdrop-blur-xl dark:border-white/[0.08] dark:bg-card/85">
-            {/* One pill that slides to the active tab, with a small dot under it */}
+            {/* One pill that slides to the active tab */}
             {pill && (
               <span aria-hidden className="pointer-events-none absolute top-1.5 bottom-1.5 rounded-xl bg-primary-50 transition-[left,width] duration-300 ease-[cubic-bezier(.3,.8,.3,1)] dark:bg-primary/15" style={{ left: pill.left, width: pill.width }}>
-                <span className="absolute bottom-1 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-primary dark:bg-primary-400" />
               </span>
             )}
             {navItems.map(({ id, label, icon: Icon }, i) => {
