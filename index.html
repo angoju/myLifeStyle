@@ -155,6 +155,26 @@
         .confetti-bit, .celebrate-rays, .trophy-bounce, .tile-done::after { animation: none !important; }
         .confetti-bit { display: none; }
       }
+
+      /* Weather layer */
+      .cloud-c { width: 120px; top: 8%; left: -130px; opacity: .9; background: rgba(255,255,255,.26); animation: drift 40s linear -12s infinite; }
+      .cloud-d { width: 100px; top: 40%; left: -130px; background: rgba(255,255,255,.22); animation: drift 48s linear -30s infinite; }
+      .sun-dim { opacity: .45 !important; filter: blur(4px); }
+      .rain-drop { position: absolute; top: -20px; width: 1.5px; height: 16px; border-radius: 2px; background: linear-gradient(rgba(255,255,255,0), rgba(255,255,255,.75)); animation: rain-fall linear infinite; }
+      @keyframes rain-fall { from { transform: translate(0, 0) rotate(12deg); } to { transform: translate(-40px, 340px) rotate(12deg); } }
+      .snow-flake { position: absolute; top: -10px; width: 5px; height: 5px; border-radius: 9999px; background: rgba(255,255,255,.9); animation: snow-fall linear infinite; }
+      @keyframes snow-fall { 0% { transform: translate(0, 0); } 50% { transform: translate(14px, 170px); } 100% { transform: translate(-8px, 340px); } }
+      .fog-band { position: absolute; left: -30%; width: 160%; height: 38px; border-radius: 9999px; background: rgba(255,255,255,.16); filter: blur(10px); animation: fog-move 14s ease-in-out infinite alternate; }
+      .fog-a { top: 30%; } .fog-b { top: 62%; animation-delay: -7s; }
+      @keyframes fog-move { from { transform: translateX(-8%); } to { transform: translateX(8%); } }
+      .lightning { position: absolute; inset: 0; background: rgba(255,255,255,.55); opacity: 0; animation: flash 7s linear infinite; }
+      @keyframes flash { 0%, 90%, 94%, 100% { opacity: 0; } 91%, 93% { opacity: .5; } 92% { opacity: .1; } }
+      .weather-icon { animation: icon-breathe 3s ease-in-out infinite; }
+      @keyframes icon-breathe { 0%,100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-1px) scale(1.08); } }
+      @media (prefers-reduced-motion: reduce) {
+        .rain-drop, .snow-flake, .fog-band, .lightning, .weather-icon, .cloud-c, .cloud-d { animation: none !important; }
+        .rain-drop, .snow-flake, .lightning { display: none; }
+      }
     </style>
   <script type="importmap">
 {

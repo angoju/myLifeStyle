@@ -12,6 +12,8 @@ import { startSync, stopSync, refreshFromCloud, scrubLegacyPasswords, onSyncStat
 import { formatFrequency } from './constants';
 import HabitRow from './components/HabitRow';
 import HeaderScene from './components/HeaderScene';
+import HeaderLive from './components/HeaderLive';
+import type { Sky } from './services/weatherService';
 import Celebration, { CelebrationKind } from './components/Celebration';
 import CategoryTiles, { CategorySummary } from './components/CategoryTiles';
 import AuthScreen from './components/AuthScreen';
@@ -344,6 +346,7 @@ export default function App() {
 
   // Celebrate when a category, or the whole day, becomes all done (not when the app opens already done).
   const [celebration, setCelebration] = useState<CelebrationKind | null>(null);
+  const [weatherSky, setWeatherSky] = useState<Sky | null>(null);
   const endCelebration = useCallback(() => setCelebration(null), []);
   const doneSnapshot = useRef<{ key: string; cats: Set<string>; day: boolean } | null>(null);
   useEffect(() => {
@@ -479,7 +482,7 @@ export default function App() {
     <div className="min-h-[100dvh] flex flex-col bg-slate-50 dark:bg-dark w-full transition-colors duration-300">
       {activeTab === 'home' && (
         <header className={`sky sky-${dayPart} relative overflow-hidden px-5 pt-12 pb-8 text-white rounded-b-[2rem] shadow-lift`}>
-          <HeaderScene part={dayPart} />
+          <HeaderScene part={dayPart} sky={weatherSky} />
           <div className="relative max-w-2xl mx-auto">
             <div className="flex justify-between items-start gap-4">
               <div className="min-w-0">
@@ -489,6 +492,7 @@ export default function App() {
                 <h1 className="mt-1.5 text-[26px] font-bold tracking-tight leading-tight">
                   {greeting}, {currentUser.name.split(' ')[0]}
                 </h1>
+                <HeaderLive onSky={setWeatherSky} />
                 <div className="mt-3 flex flex-wrap items-center gap-2 text-xs font-semibold">
                   {headerChips.map(c => (
                     <span key={c.key} className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 backdrop-blur">
