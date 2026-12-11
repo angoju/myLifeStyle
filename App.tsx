@@ -1,8 +1,8 @@
 
 import React, { useState, useEffect, useCallback, Suspense, lazy } from 'react';
-import { BarChart3, Home, Settings, CalendarDays, Bell, Plus, X, Sparkles, Flame, Loader2, CheckCheck, Pill, ArrowLeft } from 'lucide-react';
+import { BarChart3, Home, Settings, CalendarDays, Bell, Plus, X, Sparkles, Flame, Loader2, CheckCheck, Pill, ArrowLeft, Pencil, Trash2, ListChecks } from 'lucide-react';
 import { Habit, DailyLog, HabitStatus, QuoteResponse, User, CategoryDef } from './types';
-import { getHabits, saveHabits, getTodayLogs, getLogs, saveLog, deleteLog, updateLogValue, getSettings, saveSettings, setCurrentUserId, clearUserCache, getLocalDate, initCategories, getCategories, getCategoryKind, getHabitStreak, getOverallStreak, isMedicineHabit, getMedicineAdherence, getStreakFor } from './services/storageService';
+import { getHabits, saveHabits, getTodayLogs, getLogs, saveLog, deleteLog, updateLogValue, getSettings, saveSettings, setCurrentUserId, clearUserCache, getLocalDate, initCategories, getCategories, getCategoryKind, getHabitStreak, getOverallStreak, isMedicineHabit, getMedicineAdherence, getStreakFor, updateCategory, getCategoryIdByName } from './services/storageService';
 import { refreshPushOwner, forgetPushOnSignOut, pushActiveHere } from './services/pushService';
 import { scheduleReminders, clearReminders, showSystemNotification, requestNotificationPermission, registerServiceWorker, msUntilMidnight } from './services/reminderService';
 import { fetchMotivationalQuote } from './services/geminiService';
@@ -56,6 +56,8 @@ export default function App() {
   const [notificationsOn, setNotificationsOn] = useState(true);
   const [today, setToday] = useState(getLocalDate());
   const [openCategory, setOpenCategory] = useState<string | null>(null);
+  const [selectingCats, setSelectingCats] = useState(false);
+  const [selectedCats, setSelectedCats] = useState<Set<string>>(new Set());
   // Re-render every minute so "missed" / "up next" stay current.
   const [, setMinuteTick] = useState(0);
   useEffect(() => {
@@ -402,6 +404,27 @@ export default function App() {
     };
   });
   const editHabit = (h: Habit) => { setEditingHabit(h); setIsEditorOpen(true); };
+  const endSelect = () => { setSelectingCats(false); setSelectedCats(new Set()); };
+  const toggleCat = (name: string) => setSelectedCats(prev => { const n = new Set(prev); n.has(name) ? n.delete(name) : n.add(name); return n; });
+  const editCat = (name: string) => { endSelect(); setOpenCategory(name); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  const renameCat = (name: string) => {
+    const next = window.prompt(`Rename "${name}" to:`, name)?.trim();
+    if (!next || next === name) return;
+    try {
+      const id = getCategoryIdByName(name);
+      if (id) updateCategory(id, next);
+      else saveHabits(getHabits().map(h => (h.category === name ? { ...h, category: next } : h)));
+    } catch (e: any) { alert(e?.message || 'Could not rename'); return; }
+    refreshHabits(); endSelect();
+  };
+  const deleteCats = () => {
+    const names = [...selectedCats];
+    const doomed = getHabits().filter(h => names.includes(h.category));
+    if (!doomed.length) return;
+    if (!confirm(`Delete ${doomed.length} habit${doomed.length > 1 ? 's' : ''} in ${names.join(', ')}? Past history stays.`)) return;
+    const left = getHabits().filter(h => !names.includes(h.category));
+    setHabits(left); saveHabits(left); endSelect();
+  };
   const pendingHabits = activeHabits.filter(h => !logs.some(l => l.habitId === h.id));
   const nextHabit = pendingHabits.find(h => h.time >= `${String(hour).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`);
   const ringR = 34, ringC = 2 * Math.PI * ringR;
@@ -497,14 +520,38 @@ export default function App() {
                         </button>
                       </div>
                     ) : (
-                      <div className="flex justify-between items-center px-1 pt-2">
-                        <h2 className="section-title">Today's routine</h2>
-                        <button onClick={openNewHabit} className="inline-flex items-center gap-1.5 rounded-full bg-primary-50 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary-100 dark:bg-primary/15 dark:text-primary-400 transition active:scale-95">
+                      <div className="flex justify-between items-center gap-2 px-1 pt-2">
+                        <h2 className="section-title flex-1">{selectingCats ? `${selectedCats.size} selected` : "Today's routine"}</h2>
+                        {showCategoryTiles && (
+                          <button onClick={() => selectingCats ? endSelect() : setSelectingCats(true)} className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-200 dark:bg-white/[0.06] dark:text-slate-200 transition active:scale-95">
+                            {selectingCats ? 'Cancel' : <><ListChecks size={14} strokeWidth={2.5} /> Select</>}
+                          </button>
+                        )}
+                        {!selectingCats && <button onClick={openNewHabit} className="inline-flex items-center gap-1.5 rounded-full bg-primary-50 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary-100 dark:bg-primary/15 dark:text-primary-400 transition active:scale-95">
                           <Plus size={14} strokeWidth={2.5} /> New habit
-                        </button>
+                        </button>}
                       </div>
                     )}
-                    {showCategoryTiles && <CategoryTiles items={categorySummaries} onOpen={name => { setOpenCategory(name); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />}
+                    {showCategoryTiles && <CategoryTiles items={categorySummaries} onOpen={name => { setOpenCategory(name); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                      selecting={selectingCats} selected={selectedCats} onToggle={toggleCat}
+                      onLongPress={name => { setSelectingCats(true); setSelectedCats(new Set([name])); }} />}
+                    {showCategoryTiles && !selectingCats && <p className="-mt-1 px-1 text-center text-[11px] text-slate-400">Tap to open · hold or use Select to edit or delete</p>}
+                    {showCategoryTiles && selectingCats && <div aria-hidden className="h-20" />}
+                    {showCategoryTiles && selectingCats && (
+                      <div className="fixed inset-x-0 bottom-24 z-40 px-4 animate-in slide-in-from-bottom-4">
+                        <div className="surface mx-auto flex max-w-md items-center gap-2 !rounded-2xl p-2 !shadow-2xl">
+                          <button disabled={selectedCats.size !== 1} onClick={() => editCat([...selectedCats][0])} className="flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:text-slate-200 dark:hover:bg-white/[0.06]">
+                            <ListChecks size={16} /> Edit habits
+                          </button>
+                          <button disabled={selectedCats.size !== 1} onClick={() => renameCat([...selectedCats][0])} className="flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:text-slate-200 dark:hover:bg-white/[0.06]">
+                            <Pencil size={16} /> Rename
+                          </button>
+                          <button disabled={selectedCats.size === 0} onClick={deleteCats} className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-red-50 py-2.5 text-xs font-semibold text-red-600 hover:bg-red-100 disabled:opacity-40 dark:bg-red-500/10 dark:text-red-400">
+                            <Trash2 size={16} /> Delete
+                          </button>
+                        </div>
+                      </div>
+                    )}
                     {!showCategoryTiles && (
                     <>
                     {currentCategory && <p className="-mt-1 px-1 text-xs text-slate-400">Tap a habit to edit or delete it.</p>}
