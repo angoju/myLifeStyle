@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { User, Lock, Mail, ArrowRight, CheckCircle2, Flame, BellRing, BarChart3, ArrowLeft, MailCheck, Loader2, Eye, EyeOff } from 'lucide-react';
-import { signIn, signUp, signInWithGoogle, sendPasswordReset, resendConfirmation, updatePassword, validatePassword } from '../services/authService';
+import { signIn, signUp, signInWithGoogle, sendPasswordReset, resendConfirmation, updatePassword, validatePassword, isGoogleEnabled } from '../services/authService';
 import { isCloudConfigured } from '../services/supabaseClient';
 
 type View = 'login' | 'signup' | 'forgot' | 'check-email' | 'reset-sent' | 'reset';
@@ -28,6 +28,8 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ initialView = 'login', onPasswo
   const [busy, setBusy] = useState(false);
   const [showPw, setShowPw] = useState(false);
   const [needsConfirm, setNeedsConfirm] = useState(false);
+  const [googleOn, setGoogleOn] = useState(false);
+  useEffect(() => { isGoogleEnabled().then(setGoogleOn); }, []);
 
   const go = (v: View) => { setView(v); setError(''); setInfo(''); setNeedsConfirm(false); };
 
@@ -212,6 +214,7 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ initialView = 'login', onPasswo
 
               {(view === 'login' || view === 'signup') && (
                 <>
+                  {googleOn && (<>
                   <div className="my-7 flex items-center gap-4">
                     <div className="h-px flex-1 bg-slate-200 dark:bg-white/10"></div>
                     <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Or</span>
@@ -221,6 +224,7 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ initialView = 'login', onPasswo
                     className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-slate-200 bg-white py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-200 dark:hover:bg-white/[0.08]">
                     <GoogleLogo /> Continue with Google
                   </button>
+                  </>)}
                   <p className="mt-6 text-center text-xs text-slate-400">
                     {view === 'signup' ? "We'll email you a link to confirm your address." : 'Your habits sync securely to your account.'}
                   </p>

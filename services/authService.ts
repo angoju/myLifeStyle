@@ -98,3 +98,18 @@ export const validatePassword = (pw: string): string | null => {
   if (!/[a-zA-Z]/.test(pw) || !/\d/.test(pw)) return 'Use both letters and numbers in your password.';
   return null;
 };
+
+// Asks Supabase which sign-in providers are switched on, so the Google button only shows when it will work.
+export const isGoogleEnabled = async (): Promise<boolean> => {
+  const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+  const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+  if (!url || !key) return false;
+  try {
+    const res = await fetch(`${url}/auth/v1/settings`, { headers: { apikey: key } });
+    if (!res.ok) return false;
+    const s = await res.json();
+    return Boolean(s?.external?.google);
+  } catch {
+    return false;
+  }
+};
