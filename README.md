@@ -1,20 +1,76 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+# My Daily Lifestyle Coach
 
-# Run and deploy your AI Studio app
+**Live:** [the1243.com](https://the1243.com)
 
-This contains everything you need to run your app locally.
+A clean, mobile-first habit tracker for your daily routine: morning rituals, medicines, supplements, diet, fitness, study and sleep. Plan each habit for a time and the days it repeats, get reminded when it's due, tick it off, and watch your streaks grow.
 
-View your app in AI Studio: https://ai.studio/apps/drive/1bjRH8Tc38En8JyVWxhWulN0uM8lkXaRd
+It works in any modern browser on phone or desktop, in light and dark mode, and can be added to your phone's home screen like an app.
 
-## Run Locally
+## Features
 
-**Prerequisites:**  Node.js
+- **Today screen.** Your habits for today in time order, a progress ring, your current streak and what's up next. Mark each one Done or Skip, and undo either.
+- **Categories.** Built-in Morning Routine, Supplements, Medicine, Diet, Fitness, Education, Sleep, Work and Mindfulness, each with ready-made items. Add, rename or delete categories and items as you like.
+- **Time and sleep logging.** Education habits log minutes per session, and Sleep habits log hours and minutes. This still works after you rename those categories.
+- **Streaks.** A streak for each habit (skipped and unscheduled days don't break it), plus your overall current and best streak.
+- **Reminders.** An alert at each habit's time, but only for habits that aren't done or skipped yet. Settings has an on/off switch and a test button.
+- **Insights.** Today's completion, your streaks, a 7-day chart, your top streaks, time spent on study and sleep, and recent activity.
+- **History.** Everything you've logged, grouped by day.
+- **CSV / Excel import.** Add many habits at once from Settings, or into a single category. You see a preview of every row before anything is saved, and you can download sample Excel and CSV templates.
+- **Light and dark mode.**
 
+### Import file format
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+| Column | Required | Example |
+|---|---|---|
+| Category | Yes, unless importing into one category | Medicine |
+| Habit | Yes | BP Tablet |
+| Time | No | `08:00`, `7:30 PM`, `7am` |
+| Days | No (default: every day) | Everyday, Weekdays, Weekends, `Mon, Wed, Fri` |
+| Description | No | 1 tablet after breakfast |
+
+Rows with a time become daily habits. Rows without a time are added to that category's item list only. Rows with problems are flagged in the preview and skipped.
+
+## Privacy
+
+Your account and habits are stored in your browser on your own device. Nothing is sent to a server, so data isn't shared between devices. Clearing your browser data removes it.
+
+## Tech stack
+
+React 19, TypeScript, Vite, Tailwind CSS, Recharts and lucide-react icons. SheetJS reads Excel files, and it only loads when you import one. A small service worker handles notifications. The site is hosted on Cloudflare Workers (static assets).
+
+## Run locally
+
+Requires Node.js 20 or newer.
+
+```bash
+npm install
+npm run dev
+```
+
+Then open http://localhost:3000.
+
+The motivational quote on the Today screen can come from Gemini if you put `GEMINI_API_KEY=...` in `.env.local`. Without a key it shows a built-in quote. Don't add a key to the deployed site, because anyone could read it in the browser.
+
+## Deployment
+
+Every push to `main` deploys to [the1243.com](https://the1243.com) automatically, through Cloudflare's GitHub integration (build command `npm run build`, deploy command `npx wrangler deploy`). Settings are in [wrangler.toml](wrangler.toml), and cache and security headers are in [public/_headers](public/_headers).
+
+To deploy by hand from a machine that is logged in with `npx wrangler login`:
+
+```bash
+npm run deploy
+```
+
+## Project structure
+
+```
+App.tsx                  App shell: Today screen, navigation, reminders
+components/              Screens and dialogs (Auth, HabitCard, HabitEditor,
+                         Dashboard/Insights, History, Settings,
+                         CategoryManager, ImportDialog)
+services/storageService  Local storage: users, habits, logs, categories, streaks
+services/reminderService Reminder scheduling and notifications
+services/importService   CSV / Excel parsing, preview and import
+services/geminiService   Optional motivational quote
+public/                  Service worker, manifest, icon, Cloudflare headers
+```
