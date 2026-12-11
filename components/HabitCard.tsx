@@ -33,7 +33,7 @@ const getCustomColor = (str: string) => {
     return colors[Math.abs(hash) % colors.length];
 };
 
-const getCategoryColor = (cat: string) => {
+export const getCategoryColor = (cat: string) => {
     // Check known categories first (loose match)
     if (Object.values(Category).includes(cat as any)) {
         return CATEGORY_COLORS[cat as Category] || CATEGORY_COLORS[Category.WORK];
@@ -41,7 +41,7 @@ const getCategoryColor = (cat: string) => {
     return getCustomColor(cat);
 };
 
-const getHabitIcon = (title: string, category: string, kind: CategoryKind = 'simple') => {
+export const getHabitIcon = (title: string, category: string, kind: CategoryKind = 'simple') => {
   const t = title.toLowerCase();
   const c = category.toLowerCase();
   if (kind === 'sleep') return <Moon className="text-violet-500" size={20} />;
@@ -68,7 +68,7 @@ const getHabitIcon = (title: string, category: string, kind: CategoryKind = 'sim
   return <Zap className="text-gray-400" size={20} />;
 };
 
-const formatDuration = (minutes: number) => {
+export const formatDuration = (minutes: number) => {
     if (!minutes) return '0 min';
     const hrs = Math.floor(minutes / 60);
     const mins = minutes % 60;

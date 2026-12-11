@@ -1,6 +1,7 @@
 
 import React, { useState } from 'react';
 import { getNotificationPermission } from '../services/reminderService';
+import PushSetting from './PushSetting';
 import { User, Habit } from '../types';
 import { Bell, Moon, LogOut, ChevronRight, Plus, UserX, Layers, Upload, ListChecks, Cloud, CloudOff, RefreshCw, ShieldCheck } from 'lucide-react';
 import ImportDialog from './ImportDialog';
@@ -130,6 +131,7 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, darkMode,
             </div>
             <Toggle checked={notificationsOn} onChange={onToggleNotifications} label="Reminders" />
           </div>
+          {notificationsOn && <PushSetting />}
           <div className="flex items-center gap-3 p-4">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400"><Moon size={18} /></div>
             <p className="flex-1 text-sm font-semibold text-slate-900 dark:text-white">Dark mode</p>
