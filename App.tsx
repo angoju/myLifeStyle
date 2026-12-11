@@ -567,9 +567,7 @@ export default function App() {
                             {selectingCats ? 'Cancel' : <><ListChecks size={14} strokeWidth={2.5} /> Select</>}
                           </button>
                         )}
-                        {!selectingCats && <button onClick={openNewHabit} className="inline-flex items-center gap-1.5 rounded-full bg-primary-50 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary-100 dark:bg-primary/15 dark:text-primary-400 transition active:scale-95">
-                          <Plus size={14} strokeWidth={2.5} /> New habit
-                        </button>}
+
                       </div>
                     )}
                     {showCategoryTiles && <CategoryTiles items={categorySummaries} onOpen={name => { setOpenCategory(name); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
@@ -671,14 +669,30 @@ export default function App() {
 
       <nav className="fixed bottom-0 inset-x-0 z-30 px-4 pb-[max(env(safe-area-inset-bottom),12px)] pointer-events-none">
         <div className="pointer-events-auto mx-auto flex max-w-md items-center justify-between rounded-2xl border border-slate-200/70 bg-white/85 p-1.5 shadow-[0_8px_30px_-8px_rgba(15,23,42,0.25)] backdrop-blur-xl dark:border-white/[0.08] dark:bg-card/85">
-            {navItems.map(({ id, label, icon: Icon }) => {
+            {navItems.map(({ id, label, icon: Icon }, i) => {
                 const active = activeTab === id;
-                return (
+                const tab = (
                   <button key={id} onClick={() => setActiveTab(id)} aria-label={label}
                     className={`flex flex-1 flex-col items-center gap-1 rounded-xl py-2 transition-all ${active ? 'bg-primary-50 text-primary dark:bg-primary/15 dark:text-primary-400' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'}`}>
                     <Icon size={20} strokeWidth={active ? 2.4 : 2} />
                     <span className="text-[10px] font-semibold">{label}</span>
                   </button>
+                );
+                if (i !== Math.floor(navItems.length / 2)) return tab;
+                return (
+                  <React.Fragment key={id}>
+                    <div className="relative flex w-[4.75rem] shrink-0 flex-col items-center self-stretch">
+                      {/* The bar rises into a soft hump around the button, same surface and border as the bar */}
+                      <span aria-hidden className="nav-hump absolute -top-[2.4rem] h-[4.4rem] w-[4.4rem] rounded-full border border-slate-200/70 bg-white/85 backdrop-blur-xl dark:border-white/[0.08] dark:bg-card/85" />
+                      <button onClick={() => { setEditingHabit(currentCategory ? { category: currentCategory, frequency: [0, 1, 2, 3, 4, 5, 6] } : {}); setIsEditorOpen(true); }}
+                        aria-label="New habit"
+                        className="nav-add group absolute -top-[1.9rem] flex h-[3.4rem] w-[3.4rem] items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 via-primary-600 to-violet-600 text-white shadow-[0_8px_20px_-6px_rgba(79,70,229,0.7),inset_0_1px_0_rgba(255,255,255,0.35)] transition duration-200 hover:shadow-[0_12px_28px_-6px_rgba(79,70,229,0.8),inset_0_1px_0_rgba(255,255,255,0.35)] active:scale-90">
+                        <Plus size={28} strokeWidth={2.6} className="transition-transform duration-300 group-hover:rotate-90 group-active:rotate-90" />
+                      </button>
+                      <span className="mt-auto pb-1.5 text-[10px] font-bold tracking-wide text-primary dark:text-primary-400">Habit</span>
+                    </div>
+                    {tab}
+                  </React.Fragment>
                 );
             })}
         </div>
