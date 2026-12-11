@@ -252,7 +252,8 @@ export default function App() {
       refreshLogs();
   };
 
-  const saveHabit = (habitData: Partial<Habit>) => {
+  const [editorKey, setEditorKey] = useState(0);
+  const saveHabit = (habitData: Partial<Habit>, addAnother = false) => {
     if (!habitData.title || !habitData.time) return;
     // Start from storage, not state: the category manager may have changed habits since the last render.
     const newHabits = getHabits();
@@ -275,6 +276,12 @@ export default function App() {
     setHabits(newHabits);
     saveHabits(newHabits);
     setCategories(getCategories());
+    if (addAnother) {
+      // Keep the sheet open with the same category and days, ready for the next item.
+      setEditingHabit({ category: habitData.category, frequency: finalFreq, lastAdded: habitData.title } as Partial<Habit>);
+      setEditorKey(k => k + 1);
+      return;
+    }
     setIsEditorOpen(false);
     setEditingHabit({});
 
@@ -465,7 +472,7 @@ export default function App() {
                       <div className="flex items-center gap-2 pt-2">
                         <button onClick={() => setOpenCategory(null)} aria-label="Back to all categories" className="icon-btn"><ArrowLeft size={18} /></button>
                         <h2 className="flex-1 truncate text-lg font-bold tracking-tight text-slate-900 dark:text-white">{currentCategory}</h2>
-                        <button onClick={() => { setEditingHabit({ category: currentCategory }); setIsEditorOpen(true); }} className="inline-flex items-center gap-1.5 rounded-full bg-primary-50 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary-100 dark:bg-primary/15 dark:text-primary-400 transition active:scale-95">
+                        <button onClick={() => { setEditingHabit({ category: currentCategory, frequency: [0, 1, 2, 3, 4, 5, 6] }); setIsEditorOpen(true); }} className="inline-flex items-center gap-1.5 rounded-full bg-primary-50 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary-100 dark:bg-primary/15 dark:text-primary-400 transition active:scale-95">
                           <Plus size={14} strokeWidth={2.5} /> Add
                         </button>
                       </div>
@@ -570,7 +577,7 @@ export default function App() {
         </div>
       </nav>
 
-      {isEditorOpen && <HabitEditor initialHabit={editingHabit} onSave={saveHabit} onDelete={deleteHabit} onClose={() => setIsEditorOpen(false)} onCategoriesChanged={refreshHabits} />}
+      {isEditorOpen && <HabitEditor key={editorKey} initialHabit={editingHabit} onSave={saveHabit} onDelete={deleteHabit} onClose={() => setIsEditorOpen(false)} onCategoriesChanged={refreshHabits} />}
 
       {reminderBanner && (
         <div className="fixed top-4 left-4 right-4 z-[70] max-w-md mx-auto surface !rounded-2xl !shadow-2xl p-4 flex items-center gap-3 animate-in slide-in-from-top-4">

@@ -7,7 +7,7 @@ import CategoryManager from './CategoryManager';
 
 interface HabitEditorProps {
   initialHabit: Partial<Habit>;
-  onSave: (habit: Partial<Habit>) => void;
+  onSave: (habit: Partial<Habit>, addAnother?: boolean) => void;
   onDelete?: (id: string) => void;
   onClose: () => void;
   onCategoriesChanged?: () => void;
@@ -70,7 +70,7 @@ const HabitEditor: React.FC<HabitEditorProps> = ({ initialHabit, onSave, onDelet
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const handleSave = () => {
+  const handleSave = (addAnother = false) => {
     if (!searchQuery.trim()) {
         alert("Please select or enter a habit name");
         return;
@@ -98,11 +98,12 @@ const HabitEditor: React.FC<HabitEditorProps> = ({ initialHabit, onSave, onDelet
         }
     }
 
+    const { lastAdded: _drop, ...clean } = habit as any;
     onSave({
-        ...habit,
+        ...clean,
         title: searchQuery,
         frequency: habit.frequency // Explicitly pass array
-    });
+    }, addAnother);
   };
 
   const toggleDay = (dayIndex: number) => {
@@ -228,14 +229,24 @@ const HabitEditor: React.FC<HabitEditorProps> = ({ initialHabit, onSave, onDelet
           </div>
         </div>
 
+        {(initialHabit as any).lastAdded && (
+          <p role="status" className="row-in mx-5 mb-0 mt-1 flex items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400">
+            <Check size={14} strokeWidth={3} /> Added {(initialHabit as any).lastAdded} to {initialHabit.category}. Add the next one.
+          </p>
+        )}
         <div className="flex gap-3 border-t border-slate-100 px-5 py-4 dark:border-white/[0.06]">
             {habit.id && onDelete && (
               <button onClick={() => onDelete(habit.id!)} aria-label="Delete habit" className="flex items-center justify-center rounded-xl bg-red-50 px-4 text-red-600 transition hover:bg-red-100 dark:bg-red-500/10 dark:text-red-400">
                 <Trash2 size={20} />
               </button>
             )}
-            <button onClick={handleSave} className="btn-primary flex-1">
-              <Check size={18} strokeWidth={2.5} /> Save habit
+            {!habit.id && (
+              <button onClick={() => handleSave(true)} className="btn-ghost shrink-0 !px-3.5 text-sm">
+                <Plus size={16} strokeWidth={2.5} /> Save &amp; add another
+              </button>
+            )}
+            <button onClick={() => handleSave()} className="btn-primary flex-1">
+              <Check size={18} strokeWidth={2.5} /> Save
             </button>
         </div>
       </div>
