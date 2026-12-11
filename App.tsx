@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, Suspense, lazy } from 'react';
 import { BarChart3, Home, Settings, CalendarDays, Bell, Plus, X, Sparkles, Flame, Loader2, CheckCheck, Pill, ArrowLeft, Pencil, Trash2, ListChecks } from 'lucide-react';
 import { Habit, DailyLog, HabitStatus, User, CategoryDef } from './types';
 import { getHabits, saveHabits, getTodayLogs, getLogs, saveLog, deleteLog, updateLogValue, getSettings, saveSettings, setCurrentUserId, clearUserCache, getLocalDate, initCategories, getCategories, getCategoryKind, getHabitStreak, getOverallStreak, isMedicineHabit, getMedicineAdherence, getStreakFor, updateCategory, getCategoryIdByName } from './services/storageService';
@@ -375,6 +375,36 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [logs, habits, today, currentUser]);
 
+  // Bottom bar: sliding active pill, hide on scroll down / show on scroll up, tap feedback.
+  const navBarRef = useRef<HTMLDivElement>(null);
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const [pill, setPill] = useState<{ left: number; width: number } | null>(null);
+  const [navHidden, setNavHidden] = useState(false);
+  useLayoutEffect(() => {
+    const place = () => {
+      const bar = navBarRef.current, el = tabRefs.current[activeTab];
+      if (!bar || !el) return setPill(null);
+      const b = bar.getBoundingClientRect(), r = el.getBoundingClientRect();
+      setPill({ left: r.left - b.left, width: r.width });
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [activeTab, currentUser, authReady]);
+  useEffect(() => {
+    let last = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY, dy = y - last;
+      if (Math.abs(dy) < 8) return;
+      setNavHidden(dy > 0 && y > 120 && y + window.innerHeight < document.documentElement.scrollHeight - 40);
+      last = y;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+  useEffect(() => { setNavHidden(false); }, [activeTab]);
+  const tap = (ms = 8) => { try { navigator.vibrate?.(ms); } catch { /* not supported */ } };
+
   if (recovering) return <AuthScreen initialView="reset" onPasswordUpdated={() => { setRecovering(false); alert('Password updated.'); }} />;
   if (!authReady) {
     return (
@@ -401,6 +431,8 @@ export default function App() {
   const nowHHMM = `${String(hour).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`;
   const minutesOf = (t: string) => parseInt(t.slice(0, 2), 10) * 60 + parseInt(t.slice(3, 5), 10);
   const isOverdue = (h: Habit) => minutesOf(nowHHMM) - minutesOf(h.time) >= 30;
+  const missedMedsToday = activeHabits.filter(h => isMedicineHabit(h) && isOverdue(h)
+    && !logs.some(l => l.habitId === h.id && (l.status === HabitStatus.COMPLETED || l.status === HabitStatus.SKIPPED))).length;
   // Header reads by what the person actually tracks today: medicines as doses taken, others as done.
   const isDoneToday = (h: Habit) => distinctCompletedHabits.has(h.id);
   const isSkippedToday = (h: Habit) => !isDoneToday(h) && logs.some(l => l.habitId === h.id && l.status === HabitStatus.SKIPPED);
@@ -667,14 +699,24 @@ export default function App() {
         )}
       </main>
 
-      <nav className="fixed bottom-0 inset-x-0 z-30 px-4 pb-[max(env(safe-area-inset-bottom),12px)] pointer-events-none">
-        <div className="pointer-events-auto mx-auto flex max-w-md items-center justify-between rounded-2xl border border-slate-200/70 bg-white/85 p-1.5 shadow-[0_8px_30px_-8px_rgba(15,23,42,0.25)] backdrop-blur-xl dark:border-white/[0.08] dark:bg-card/85">
+      <nav className={`fixed bottom-0 inset-x-0 z-30 px-4 pb-[max(env(safe-area-inset-bottom),12px)] pointer-events-none transition-transform duration-300 ease-out ${navHidden ? 'translate-y-[calc(100%+12px)]' : ''}`}>
+        <div ref={navBarRef} className="relative pointer-events-auto mx-auto flex max-w-md items-center justify-between rounded-2xl border border-slate-200/70 bg-white/85 p-1.5 shadow-[0_8px_30px_-8px_rgba(15,23,42,0.25)] backdrop-blur-xl dark:border-white/[0.08] dark:bg-card/85">
+            {/* One pill that slides to the active tab, with a small dot under it */}
+            {pill && (
+              <span aria-hidden className="pointer-events-none absolute top-1.5 bottom-1.5 rounded-xl bg-primary-50 transition-[left,width] duration-300 ease-[cubic-bezier(.3,.8,.3,1)] dark:bg-primary/15" style={{ left: pill.left, width: pill.width }}>
+                <span className="absolute bottom-1 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-primary dark:bg-primary-400" />
+              </span>
+            )}
             {navItems.map(({ id, label, icon: Icon }, i) => {
                 const active = activeTab === id;
+                const badge = id === 'home' ? missedMedsToday : 0;
                 const tab = (
-                  <button key={id} onClick={() => setActiveTab(id)} aria-label={label}
-                    className={`flex flex-1 flex-col items-center gap-1 rounded-xl py-2 transition-all ${active ? 'bg-primary-50 text-primary dark:bg-primary/15 dark:text-primary-400' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'}`}>
-                    <Icon size={20} strokeWidth={active ? 2.4 : 2} />
+                  <button key={id} ref={el => { tabRefs.current[id] = el; }} onClick={() => { tap(); setActiveTab(id); }} aria-label={badge ? `${label}, ${badge} missed medicine${badge > 1 ? 's' : ''}` : label} aria-current={active ? 'page' : undefined}
+                    className={`relative z-[1] flex flex-1 flex-col items-center gap-1 rounded-xl pt-2 pb-2.5 transition-[color,transform] duration-200 active:scale-90 ${active ? 'text-primary dark:text-primary-400' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'}`}>
+                    <span className="relative">
+                      <Icon size={20} strokeWidth={active ? 2.4 : 2} className={`transition-transform duration-300 ${active ? '-translate-y-px scale-110' : ''}`} />
+                      {badge > 0 && <span className="badge-pop absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-white dark:ring-card">{badge}</span>}
+                    </span>
                     <span className="text-[10px] font-semibold">{label}</span>
                   </button>
                 );
@@ -684,12 +726,12 @@ export default function App() {
                     <div className="relative flex w-[4.75rem] shrink-0 flex-col items-center self-stretch">
                       {/* The bar rises into a soft hump around the button, same surface and border as the bar */}
                       <span aria-hidden className="nav-hump absolute -top-[2.4rem] h-[4.4rem] w-[4.4rem] rounded-full border border-slate-200/70 bg-white/85 backdrop-blur-xl dark:border-white/[0.08] dark:bg-card/85" />
-                      <button onClick={() => { setEditingHabit(currentCategory ? { category: currentCategory, frequency: [0, 1, 2, 3, 4, 5, 6] } : {}); setIsEditorOpen(true); }}
+                      <button onClick={() => { tap(12); setEditingHabit(currentCategory ? { category: currentCategory, frequency: [0, 1, 2, 3, 4, 5, 6] } : {}); setIsEditorOpen(true); }}
                         aria-label="New habit"
                         className="nav-add group absolute -top-[1.9rem] flex h-[3.4rem] w-[3.4rem] items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 via-primary-600 to-violet-600 text-white shadow-[0_8px_20px_-6px_rgba(79,70,229,0.7),inset_0_1px_0_rgba(255,255,255,0.35)] transition duration-200 hover:shadow-[0_12px_28px_-6px_rgba(79,70,229,0.8),inset_0_1px_0_rgba(255,255,255,0.35)] active:scale-90">
                         <Plus size={28} strokeWidth={2.6} className="transition-transform duration-300 group-hover:rotate-90 group-active:rotate-90" />
                       </button>
-                      <span className="mt-auto pb-1.5 text-[10px] font-bold tracking-wide text-primary dark:text-primary-400">Habit</span>
+                      <span className="mt-auto pb-2.5 text-[10px] font-semibold text-slate-500 dark:text-slate-300">Habit</span>
                     </div>
                     {tab}
                   </React.Fragment>
