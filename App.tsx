@@ -1,8 +1,8 @@
 
-import React, { useState, useEffect, useCallback } from 'react';
-import { BarChart3, Home, Settings, CalendarDays, Bell, Plus, X, Sparkles, Flame, Loader2, CheckCheck } from 'lucide-react';
+import React, { useState, useEffect, useCallback, Suspense, lazy } from 'react';
+import { BarChart3, Home, Settings, CalendarDays, Bell, Plus, X, Sparkles, Flame, Loader2, CheckCheck, Pill } from 'lucide-react';
 import { Habit, DailyLog, HabitStatus, QuoteResponse, User, CategoryDef } from './types';
-import { getHabits, saveHabits, getTodayLogs, getLogs, saveLog, deleteLog, updateLogValue, getSettings, saveSettings, setCurrentUserId, clearUserCache, getLocalDate, initCategories, getCategories, getCategoryKind, getHabitStreak, getOverallStreak } from './services/storageService';
+import { getHabits, saveHabits, getTodayLogs, getLogs, saveLog, deleteLog, updateLogValue, getSettings, saveSettings, setCurrentUserId, clearUserCache, getLocalDate, initCategories, getCategories, getCategoryKind, getHabitStreak, getOverallStreak, isMedicineHabit, getMedicineAdherence, getStreakFor } from './services/storageService';
 import { refreshPushOwner, forgetPushOnSignOut, pushActiveHere } from './services/pushService';
 import { scheduleReminders, clearReminders, showSystemNotification, requestNotificationPermission, registerServiceWorker, msUntilMidnight } from './services/reminderService';
 import { fetchMotivationalQuote } from './services/geminiService';
@@ -11,13 +11,16 @@ import { toAppUser, signOut, deleteMyAccount } from './services/authService';
 import { startSync, stopSync, refreshFromCloud, scrubLegacyPasswords, onSyncStatus, SyncStatus } from './services/syncService';
 import { formatFrequency } from './constants';
 import HabitRow from './components/HabitRow';
-import Dashboard from './components/Dashboard';
 import AuthScreen from './components/AuthScreen';
 import SettingsScreen from './components/SettingsScreen';
-import HistoryScreen from './components/HistoryScreen';
 import HabitEditor from './components/HabitEditor';
 
 const generateId = () => Math.random().toString(36).substr(2, 9);
+
+// Charts and history load on first open, so the first page load stays small.
+const Dashboard = lazy(() => import('./components/Dashboard'));
+const HistoryScreen = lazy(() => import('./components/HistoryScreen'));
+const TabLoading = () => <div className="flex justify-center py-20"><Loader2 className="animate-spin text-primary" size={24} /></div>;
 
 // Habits that share a time go into one tile, in time order.
 const groupByTime = (list: Habit[]) => {
@@ -51,6 +54,12 @@ export default function App() {
   const [allLogs, setAllLogs] = useState<DailyLog[]>([]);
   const [notificationsOn, setNotificationsOn] = useState(true);
   const [today, setToday] = useState(getLocalDate());
+  // Re-render every minute so "missed" / "up next" stay current.
+  const [, setMinuteTick] = useState(0);
+  useEffect(() => {
+    const t = window.setInterval(() => setMinuteTick(n => n + 1), 60000);
+    return () => window.clearInterval(t);
+  }, []);
   const [reminderBanner, setReminderBanner] = useState<Habit | null>(null);
   
   const [isEditorOpen, setIsEditorOpen] = useState(false);
@@ -179,6 +188,12 @@ export default function App() {
     });
     return () => clearReminders();
   }, [currentUser, habits, logs, notificationsOn, today]);
+
+  // Quietly fetch the other tabs after start-up, so they open instantly (and work offline).
+  useEffect(() => {
+    const t = window.setTimeout(() => { import('./components/Dashboard'); import('./components/HistoryScreen'); }, 4000);
+    return () => window.clearTimeout(t);
+  }, []);
 
   useEffect(() => {
     if (darkMode) document.documentElement.classList.add('dark');
@@ -327,7 +342,14 @@ export default function App() {
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const doneCount = distinctCompletedHabits.size;
-  const overallStreak = getOverallStreak(allLogs);
+  // Streak counts regular habits only; medicines show how many doses were taken this week.
+  const regularIds = new Set<string>(habits.filter(h => !isMedicineHabit(h)).map(h => h.id));
+  const overallStreak = regularIds.size ? getStreakFor(regularIds, allLogs) : null;
+  const medAdherence = getMedicineAdherence(habits, allLogs);
+  const nowHHMM = `${String(hour).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`;
+  const minutesOf = (t: string) => parseInt(t.slice(0, 2), 10) * 60 + parseInt(t.slice(3, 5), 10);
+  const isOverdue = (h: Habit) => minutesOf(nowHHMM) - minutesOf(h.time) >= 30;
+  const doneAtOf = (h: Habit) => logs.filter(l => l.habitId === h.id && l.status === HabitStatus.COMPLETED).reduce((m, l) => Math.min(m, l.timestamp), Infinity);
   const pendingHabits = activeHabits.filter(h => !logs.some(l => l.habitId === h.id));
   const nextHabit = pendingHabits.find(h => h.time >= `${String(hour).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`);
   const ringR = 34, ringC = 2 * Math.PI * ringR;
@@ -360,9 +382,16 @@ export default function App() {
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 backdrop-blur">
                     {doneCount}/{progressBase} done{skippedToday > 0 ? ` · ${skippedToday} skipped` : ''}
                   </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 backdrop-blur">
-                    <Flame size={13} className="text-amber-300" /> {overallStreak} day streak
-                  </span>
+                  {overallStreak !== null && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 backdrop-blur">
+                      <Flame size={13} className="text-amber-300" /> {overallStreak} day streak
+                    </span>
+                  )}
+                  {medAdherence && (
+                    <span title={`${medAdherence.taken} of ${medAdherence.due} doses taken in the last 7 days`} className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 backdrop-blur">
+                      <Pill size={13} className="text-rose-200" /> Medicines {medAdherence.pct}% this week
+                    </span>
+                  )}
                 </div>
               </div>
               <div className="relative h-20 w-20 shrink-0">
@@ -422,6 +451,18 @@ export default function App() {
                         const pendingSimple = items.filter(h => !statusOf(h) && getCategoryKind(h.category, categories) === 'simple');
                         const allDone = doneN > 0 && doneN + skippedN === items.length;
                         return (
+                          items.length === 1 ? (
+                            <section key={time} className={`surface row-in overflow-hidden p-1.5 transition-colors duration-500 ${allDone ? '!border-emerald-200 dark:!border-emerald-500/25' : ''}`} style={{ animationDelay: `${Math.min(gi, 8) * 40}ms` }}>
+                              <ul>
+                                {items.map(habit => {
+                                  const habitLogs = logs.filter(l => l.habitId === habit.id && l.status === HabitStatus.COMPLETED);
+                                  return (
+                                    <HabitRow key={habit.id} index={0} timeBadge={time} isMedicine={isMedicineHabit(habit)} doneAt={Number.isFinite(doneAtOf(habit)) ? doneAtOf(habit) : undefined} overdue={!statusOf(habit) && isOverdue(habit)} habit={habit} kind={getCategoryKind(habit.category, categories)} streak={getHabitStreak(habit, allLogs)} status={statusOf(habit)} logs={habitLogs} loggedValue={habitLogs.reduce((sum, l) => sum + (l.value || 0), 0)} onAction={handleHabitAction} onUpdateLog={handleUpdateLog} onDeleteLog={handleDeleteLog} />
+                                  );
+                                })}
+                              </ul>
+                            </section>
+                          ) : (
                           <section key={time} className={`surface row-in overflow-hidden transition-colors duration-500 ${allDone ? '!border-emerald-200 dark:!border-emerald-500/25' : ''}`} style={{ animationDelay: `${Math.min(gi, 8) * 40}ms` }}>
                             <header className="flex items-center gap-3 px-3.5 pb-1.5 pt-3">
                               <div className={`flex h-9 min-w-[3.25rem] items-center justify-center rounded-xl px-2 text-[13px] font-bold tabular-nums transition-colors duration-500 ${allDone ? 'bg-emerald-500 text-white' : 'bg-primary-50 text-primary dark:bg-primary/15 dark:text-primary-400'}`}>{time}</div>
@@ -441,11 +482,12 @@ export default function App() {
                                 const habitLogs = logs.filter(l => l.habitId === habit.id && l.status === HabitStatus.COMPLETED);
                                 const totalValue = habitLogs.reduce((sum, l) => sum + (l.value || 0), 0);
                                 return (
-                                  <HabitRow key={habit.id} index={i} habit={habit} kind={getCategoryKind(habit.category, categories)} streak={getHabitStreak(habit, allLogs)} status={statusOf(habit)} logs={habitLogs} loggedValue={totalValue} onAction={handleHabitAction} onUpdateLog={handleUpdateLog} onDeleteLog={handleDeleteLog} />
+                                  <HabitRow key={habit.id} index={i} isMedicine={isMedicineHabit(habit)} doneAt={Number.isFinite(doneAtOf(habit)) ? doneAtOf(habit) : undefined} overdue={!statusOf(habit) && isOverdue(habit)} habit={habit} kind={getCategoryKind(habit.category, categories)} streak={getHabitStreak(habit, allLogs)} status={statusOf(habit)} logs={habitLogs} loggedValue={totalValue} onAction={handleHabitAction} onUpdateLog={handleUpdateLog} onDeleteLog={handleDeleteLog} />
                                 );
                               })}
                             </ul>
                           </section>
+                          )
                         );
                       })}
                     </div>
@@ -460,8 +502,8 @@ export default function App() {
               )}
            </div>
         )}
-        {activeTab === 'dashboard' && <Dashboard habits={habits} categories={categories} />}
-        {activeTab === 'history' && <HistoryScreen habits={habits} />}
+        {activeTab === 'dashboard' && <Suspense fallback={<TabLoading />}><Dashboard habits={habits} categories={categories} /></Suspense>}
+        {activeTab === 'history' && <Suspense fallback={<TabLoading />}><HistoryScreen habits={habits} /></Suspense>}
         {activeTab === 'settings' && (
             <SettingsScreen
                 user={currentUser} habits={habits} darkMode={darkMode} onToggleTheme={toggleTheme} onLogout={handleLogout}
