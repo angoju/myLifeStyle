@@ -72,10 +72,12 @@ revoke all on function public.remove_push_subscription(text) from public, anon;
 grant execute on function public.save_push_subscription(text, text, text, text) to authenticated;
 grant execute on function public.remove_push_subscription(text) to authenticated;
 
--- Sender: every device with its owner's habits, settings and the last 2 days of logs.
-create or replace function public.push_jobs(p_token text)
+-- Sender: every device with its owner's habits, settings, to-dos and the last 2 days of logs.
+-- Dropped first because the list of returned columns grew (to-dos were added in Dec 2026).
+drop function if exists public.push_jobs(text);
+create function public.push_jobs(p_token text)
 returns table (id uuid, endpoint text, p256dh text, auth text, tz text, last_check timestamptz,
-               habits jsonb, settings jsonb, logs jsonb)
+               habits jsonb, settings jsonb, logs jsonb, todos jsonb)
 language plpgsql
 stable
 security definer
@@ -87,7 +89,10 @@ begin
     select s.id, s.endpoint, s.p256dh, s.auth, s.tz, s.last_check,
            coalesce(d.habits, '[]'::jsonb), d.settings,
            coalesce((select jsonb_agg(l) from jsonb_array_elements(coalesce(d.logs, '[]'::jsonb)) l
-                     where l->>'date' >= to_char(now() - interval '2 days', 'YYYY-MM-DD')), '[]'::jsonb)
+                     where l->>'date' >= to_char(now() - interval '2 days', 'YYYY-MM-DD')), '[]'::jsonb),
+           coalesce((select jsonb_agg(t) from jsonb_array_elements(coalesce(d.todos, '[]'::jsonb)) t
+                     where (t->>'remind')::boolean is true and coalesce((t->>'done')::boolean, false) = false
+                       and coalesce((t->>'deleted')::boolean, false) = false), '[]'::jsonb)
     from public.push_subscriptions s
     left join public.user_data d on d.user_id = s.user_id;
 end;

@@ -1,5 +1,5 @@
 
-import { DailyLog, Habit, User, Category, CategoryDef, CategoryKind, AppSettings, HabitStatus } from '../types';
+import { DailyLog, Habit, User, Category, CategoryDef, CategoryKind, AppSettings, HabitStatus, Todo } from '../types';
 import { DEFAULT_SUB_ITEMS } from '../constants';
 
 const USERS_KEY = 'lc_users';
@@ -54,7 +54,7 @@ export const setCurrentUserId = (userId: string | null) => {
 };
 
 // Keys that make up one user's data, synced as a single record.
-export const USER_DATA_KEYS = ['habits', 'logs', 'categories', 'settings', 'migrations'] as const;
+export const USER_DATA_KEYS = ['habits', 'logs', 'categories', 'settings', 'migrations', 'todos'] as const;
 export type UserDataKey = typeof USER_DATA_KEYS[number];
 
 export const readUserBlob = (userId: string): Partial<Record<UserDataKey, unknown>> => {
@@ -177,6 +177,45 @@ export const getSettings = (): AppSettings => {
 export const saveSettings = (settings: AppSettings) => {
   try { safeSet(getUserKey('settings'), JSON.stringify(settings)); } catch (e) {}
 };
+
+// --- To-do list ---
+export const DEFAULT_TODO_LISTS = ['Personal', 'Work', 'Shopping', 'Wishlist'];
+const TOMBSTONE_MS = 30 * 24 * 3600 * 1000;
+
+// Every stored to-do, including deleted ones (needed for sync).
+export const getAllTodos = (): Todo[] => {
+  try {
+    const stored = safeGet(getUserKey('todos'));
+    return stored ? JSON.parse(stored) : [];
+  } catch (e) { return []; }
+};
+
+export const getTodos = (): Todo[] => getAllTodos().filter(t => !t.deleted);
+
+export const saveTodos = (todos: Todo[]) => {
+  const cutoff = Date.now() - TOMBSTONE_MS;
+  try { safeSet(getUserKey('todos'), JSON.stringify(todos.filter(t => !t.deleted || t.updatedAt > cutoff))); } catch (e) {}
+};
+
+// Replaces (or adds) one to-do, stamping it as the newest copy.
+export const upsertTodo = (todo: Todo) => {
+  const all = getAllTodos();
+  const next = { ...todo, updatedAt: Date.now() };
+  const i = all.findIndex(t => t.id === todo.id);
+  if (i === -1) all.push(next); else all[i] = next;
+  saveTodos(all);
+};
+
+export const deleteTodo = (id: string) => {
+  saveTodos(getAllTodos().map(t => (t.id === id ? { ...t, deleted: true, updatedAt: Date.now() } : t)));
+};
+
+export const getTodoLists = (): string[] => {
+  const s = getSettings().todoLists;
+  return s && s.length ? s : [...DEFAULT_TODO_LISTS];
+};
+
+export const saveTodoLists = (lists: string[]) => saveSettings({ ...getSettings(), todoLists: lists });
 
 // --- DYNAMIC CATEGORY MANAGEMENT SYSTEM ---
 

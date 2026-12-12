@@ -3,6 +3,7 @@
 
 export interface Habit { id: string; title: string; description?: string; time: string; frequency?: number[]; enabled?: boolean }
 export interface Log { habitId: string; date: string; status: string }
+export interface Todo { id: string; title: string; notes?: string; list?: string; dueDate?: string; time?: string; remind?: boolean; done?: boolean; deleted?: boolean }
 export interface Reminder { habitId: string; title: string; body: string; tag: string; date: string }
 
 const WEEKDAYS: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
@@ -39,6 +40,28 @@ export const dueReminders = (habits: Habit[], logs: Log[], tzIn: string, from: n
         title: `Time for ${h.title}`,
         body: h.description ? `${time} · ${h.description}` : `Scheduled at ${time}`,
         tag: `habit-${h.id}`,
+      });
+    }
+  }
+  return out;
+};
+
+// To-dos with a reminder whose date and minute fall in (from, to], in the device's time zone.
+export const dueTodoReminders = (todos: Todo[], tzIn: string, from: number, to: number): Reminder[] => {
+  const tz = safeTz(tzIn);
+  const out: Reminder[] = [];
+  const firstMinute = Math.floor(from / 60000) + 1;
+  const lastMinute = Math.floor(to / 60000);
+  for (let m = firstMinute; m <= lastMinute; m++) {
+    const { date, time } = localParts(m * 60000, tz);
+    for (const t of todos) {
+      if (!t.remind || t.done || t.deleted || !t.time || t.dueDate !== date || t.time.slice(0, 5) !== time) continue;
+      out.push({
+        habitId: `todo:${t.id}`,
+        date,
+        title: `To-do: ${t.title}`,
+        body: [time, t.list, t.notes].filter(Boolean).join(' · '),
+        tag: `todo-${t.id}`,
       });
     }
   }

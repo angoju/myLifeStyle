@@ -1,8 +1,9 @@
 
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, Suspense, lazy } from 'react';
 import { BarChart3, Home, Settings, CalendarDays, Bell, Plus, X, Sparkles, Flame, Loader2, CheckCheck, Pill, ArrowLeft, Pencil, Trash2, ListChecks } from 'lucide-react';
-import { Habit, DailyLog, HabitStatus, User, CategoryDef, ThemeMode } from './types';
-import { getHabits, saveHabits, getTodayLogs, getLogs, saveLog, deleteLog, updateLogValue, getSettings, saveSettings, setCurrentUserId, clearUserCache, getLocalDate, initCategories, getCategories, getCategoryKind, getHabitStreak, getOverallStreak, isMedicineHabit, getMedicineAdherence, getStreakFor, updateCategory, getCategoryIdByName } from './services/storageService';
+import { Habit, DailyLog, HabitStatus, User, CategoryDef, ThemeMode, Todo } from './types';
+import { getHabits, saveHabits, getTodayLogs, getLogs, saveLog, deleteLog, updateLogValue, getSettings, saveSettings, setCurrentUserId, clearUserCache, getLocalDate, initCategories, getCategories, getCategoryKind, getHabitStreak, getOverallStreak, isMedicineHabit, getMedicineAdherence, getStreakFor, updateCategory, getCategoryIdByName, getTodos, getAllTodos, saveTodos, upsertTodo, deleteTodo, getTodoLists, saveTodoLists } from './services/storageService';
+import { completeTodo, parseQuickAdd, scheduleTodoReminders, clearTodoReminders, todayStr, friendlyTime } from './services/todoService';
 import { refreshPushOwner, forgetPushOnSignOut, pushActiveHere } from './services/pushService';
 import { scheduleReminders, clearReminders, showSystemNotification, requestNotificationPermission, registerServiceWorker, msUntilMidnight } from './services/reminderService';
 import { dayPartOf, greetingFor, quoteOfTheDay, DayPart, isNightNow } from './services/quotes';
@@ -19,12 +20,15 @@ import CategoryTiles, { CategorySummary } from './components/CategoryTiles';
 import AuthScreen from './components/AuthScreen';
 import SettingsScreen from './components/SettingsScreen';
 import HabitEditor from './components/HabitEditor';
+import TodoEditor from './components/TodoEditor';
+import { HomeTodoCard } from './components/TodoRow';
 
 const generateId = () => Math.random().toString(36).substr(2, 9);
 
 // Charts and history load on first open, so the first page load stays small.
 const Dashboard = lazy(() => import('./components/Dashboard'));
 const HistoryScreen = lazy(() => import('./components/HistoryScreen'));
+const TodoScreen = lazy(() => import('./components/TodoScreen'));
 const TabLoading = () => <div className="flex justify-center py-20"><Loader2 className="animate-spin text-primary" size={24} /></div>;
 
 // Habits that share a time go into one tile, in time order.
@@ -50,7 +54,7 @@ const partOfDay = (time: string) => {
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [activeTab, setActiveTab] = useState<'home' | 'history' | 'dashboard' | 'settings'>(() => (window.location.pathname === '/admin' ? 'settings' : 'home'));
+  const [activeTab, setActiveTab] = useState<'home' | 'history' | 'dashboard' | 'settings' | 'todo'>(() => (window.location.pathname === '/admin' ? 'settings' : 'home'));
   const [habits, setHabits] = useState<Habit[]>([]);
   const [logs, setLogs] = useState<DailyLog[]>([]);
   const [themeMode, setThemeMode] = useState<ThemeMode>('auto');
@@ -76,6 +80,11 @@ export default function App() {
     return () => { window.clearInterval(t); document.removeEventListener('visibilitychange', onShow); window.removeEventListener('focus', bump); };
   }, []);
   const [reminderBanner, setReminderBanner] = useState<Habit | null>(null);
+  const [todos, setTodos] = useState<Todo[]>([]);
+  const [todoLists, setTodoLists] = useState<string[]>([]);
+  const [todoEditing, setTodoEditing] = useState<Partial<Todo> | null>(null);
+  const [todoAddSignal, setTodoAddSignal] = useState(0);
+  const [todoToast, setTodoToast] = useState<{ text: string; undo?: Todo } | null>(null);
   
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [editingHabit, setEditingHabit] = useState<Partial<Habit>>({});
@@ -91,6 +100,9 @@ export default function App() {
     setCategories([]);
     setReminderBanner(null);
     clearReminders();
+    clearTodoReminders();
+    setTodos([]);
+    setTodoEditing(null);
     setActiveTab('home');
   };
 
@@ -166,7 +178,8 @@ export default function App() {
     setCategories(getCategories());
     setLogs(getTodayLogs());
     setAllLogs(getLogs());
-
+    setTodos(getTodos());
+    setTodoLists(getTodoLists());
   };
 
   // Roll over to the new day at midnight if the app is left open.
@@ -201,9 +214,21 @@ export default function App() {
     return () => clearReminders();
   }, [currentUser, habits, logs, notificationsOn, today]);
 
+  // Reminders for to-dos due today (phone push covers them when the app is closed).
+  useEffect(() => {
+    if (!currentUser || !notificationsOn) { clearTodoReminders(); return; }
+    scheduleTodoReminders(todos, async (t) => {
+      const asHabit = { id: `todo:${t.id}`, title: t.title, description: t.notes, time: t.time || '', category: t.list, frequency: [], enabled: true } as Habit;
+      if (pushActiveHere()) { if (document.visibilityState === 'visible') setReminderBanner(asHabit); return; }
+      const shown = await showSystemNotification(`To-do: ${t.title}`, `${t.time ? friendlyTime(t.time) : 'Now'} · ${t.list}${t.notes ? ` · ${t.notes}` : ''}`, `todo-${t.id}`);
+      if (!shown || document.visibilityState === 'visible') setReminderBanner(asHabit);
+    });
+    return () => clearTodoReminders();
+  }, [currentUser, todos, notificationsOn, today]);
+
   // Quietly fetch the other tabs after start-up, so they open instantly (and work offline).
   useEffect(() => {
-    const t = window.setTimeout(() => { import('./components/Dashboard'); import('./components/HistoryScreen'); }, 4000);
+    const t = window.setTimeout(() => { import('./components/Dashboard'); import('./components/HistoryScreen'); import('./components/TodoScreen'); }, 4000);
     return () => window.clearTimeout(t);
   }, []);
 
@@ -343,6 +368,71 @@ export default function App() {
   // Name or photo changed in the profile sheet.
   const updateProfile = (patch: Partial<User>) => setCurrentUser(u => (u ? { ...u, ...patch } : u));
 
+  // ---- To-do list ----
+  const refreshTodos = () => { setTodos(getTodos()); setTodoLists(getTodoLists()); };
+  const showTodoToast = (text: string, undo?: Todo) => {
+    setTodoToast({ text, undo });
+    window.clearTimeout((showTodoToast as any).t);
+    (showTodoToast as any).t = window.setTimeout(() => setTodoToast(null), 4000);
+  };
+  const saveTodo = (t: Todo) => { upsertTodo(t); refreshTodos(); };
+  const toggleTodo = (t: Todo) => {
+    try { navigator.vibrate?.(10); } catch { /* not supported */ }
+    if (t.done) { saveTodo({ ...t, done: false, doneAt: undefined }); return; }
+    const next = completeTodo(t);
+    saveTodo(next);
+    showTodoToast(next.done ? `Done: ${t.title}` : `Done. Next on ${new Date(`${next.dueDate}T00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}`, t);
+  };
+  const undoTodo = () => { if (todoToast?.undo) saveTodo(todoToast.undo); setTodoToast(null); };
+  const quickAddTodo = (text: string, defaults: Partial<Todo> = {}) => {
+    const p = parseQuickAdd(text, todoLists);
+    const now = Date.now();
+    const list = p.list || defaults.list || todoLists[0] || 'Personal';
+    if (!todoLists.includes(list)) saveTodoLists([...todoLists, list]);
+    const dueDate = p.dueDate || defaults.dueDate;
+    saveTodo({
+      id: generateId(), title: p.title, list, dueDate, time: p.time, remind: !!(p.time && dueDate),
+      repeat: p.repeat || 'none', priority: p.priority || 'none', starred: p.starred || !!defaults.starred,
+      subtasks: [], done: false, createdAt: now, updatedAt: now,
+    });
+  };
+  const removeTodo = (id: string) => {
+    const t = todos.find(x => x.id === id);
+    if (!confirm(`Delete "${t?.title || 'this task'}"?`)) return;
+    deleteTodo(id); refreshTodos(); setTodoEditing(null);
+  };
+  const newTodoList = (): string | null => {
+    const name = window.prompt('Name of the new list:')?.trim();
+    if (!name) return null;
+    if (!todoLists.some(l => l.toLowerCase() === name.toLowerCase())) saveTodoLists([...todoLists, name]);
+    refreshTodos();
+    return todoLists.find(l => l.toLowerCase() === name.toLowerCase()) || name;
+  };
+  const renameTodoList = (from: string) => {
+    const to = window.prompt(`Rename "${from}" to:`, from)?.trim();
+    if (!to || to === from) return;
+    if (todoLists.some(l => l.toLowerCase() === to.toLowerCase() && l !== from)) { alert('A list with that name already exists.'); return; }
+    saveTodoLists(todoLists.map(l => (l === from ? to : l)));
+    const now = Date.now();
+    saveTodos(getAllTodos().map(t => (t.list === from ? { ...t, list: to, updatedAt: now } : t)));
+    refreshTodos();
+  };
+  const deleteTodoList = (name: string) => {
+    const n = todos.filter(t => t.list === name).length;
+    if (!confirm(n ? `Delete the list "${name}" and its ${n} task${n > 1 ? 's' : ''}?` : `Delete the list "${name}"?`)) return;
+    const now = Date.now();
+    saveTodos(getAllTodos().map(t => (t.list === name && !t.deleted ? { ...t, deleted: true, updatedAt: now } : t)));
+    const left = todoLists.filter(l => l !== name);
+    saveTodoLists(left.length ? left : ['Personal']);
+    refreshTodos();
+  };
+  // The to-do page sits on top of Today, so the phone's back button returns to Today.
+  const openTodoPage = () => {
+    if (activeTab !== 'todo') window.history.pushState({ todo: true }, '');
+    setActiveTab('todo'); window.scrollTo({ top: 0 });
+  };
+  const leaveTodoPage = () => { if (window.history.state?.todo) window.history.back(); else setActiveTab('home'); };
+
   const getDailyHabits = () => {
     const todayIndex = new Date().getDay();
     return habits
@@ -399,7 +489,7 @@ export default function App() {
   useLayoutEffect(() => {
     // offsetLeft/offsetWidth are relative to the bar and ignore the tap-scale transform.
     const place = () => {
-      const bar = navBarRef.current, el = tabRefs.current[activeTab];
+      const bar = navBarRef.current, el = tabRefs.current[activeTab === 'todo' ? 'home' : activeTab];
       if (!bar || !el) return setPill(null);
       setPill(p => (p && p.left === el.offsetLeft && p.width === el.offsetWidth ? p : { left: el.offsetLeft, width: el.offsetWidth }));
     };
@@ -425,6 +515,11 @@ export default function App() {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
   useEffect(() => { setNavHidden(false); }, [activeTab]);
+  useEffect(() => {
+    const onPop = () => setActiveTab(t => (t === 'todo' ? 'home' : t));
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
   const tap = (ms = 8) => { try { navigator.vibrate?.(ms); } catch { /* not supported */ } };
 
   if (recovering) return <AuthScreen initialView="reset" onPasswordUpdated={() => { setRecovering(false); alert('Password updated.'); }} />;
@@ -593,6 +688,8 @@ export default function App() {
       <main className="flex-1 px-4 sm:px-6 py-6 overflow-y-auto w-full max-w-2xl mx-auto pb-32">
         {activeTab === 'home' && (
            <div className="space-y-4 h-full">
+              <HomeTodoCard todos={todos} onOpenPage={openTodoPage} onToggle={toggleTodo} onOpen={t => setTodoEditing(t)}
+                onQuickAdd={text => quickAddTodo(text, { dueDate: todayStr() })} />
               {activeHabits.length > 0 ? (
                 <>
                     {nextHabit && (
@@ -708,6 +805,14 @@ export default function App() {
               )}
            </div>
         )}
+        {activeTab === 'todo' && (
+          <Suspense fallback={<TabLoading />}>
+            <TodoScreen todos={todos} lists={todoLists} addSignal={todoAddSignal} onBack={leaveTodoPage} onToggle={toggleTodo} onSave={saveTodo}
+              onEdit={t => setTodoEditing(t)} onQuickAdd={quickAddTodo}
+              onClearCompleted={ids => { const now = Date.now(); saveTodos(getAllTodos().map(t => (ids.includes(t.id) ? { ...t, deleted: true, updatedAt: now } : t))); refreshTodos(); }}
+              onNewList={newTodoList} onRenameList={renameTodoList} onDeleteList={deleteTodoList} />
+          </Suspense>
+        )}
         {activeTab === 'dashboard' && <Suspense fallback={<TabLoading />}><Dashboard habits={habits} categories={categories} /></Suspense>}
         {activeTab === 'history' && <Suspense fallback={<TabLoading />}><HistoryScreen habits={habits} /></Suspense>}
         {activeTab === 'settings' && (
@@ -729,7 +834,7 @@ export default function App() {
               </span>
             )}
             {navItems.map(({ id, label, icon: Icon }, i) => {
-                const active = activeTab === id;
+                const active = activeTab === id || (id === 'home' && activeTab === 'todo');
                 const badge = id === 'home' ? missedMedsToday : 0;
                 const tab = (
                   <button key={id} ref={el => { tabRefs.current[id] = el; }} onClick={() => { tap(); setActiveTab(id); }} aria-label={badge ? `${label}, ${badge} missed medicine${badge > 1 ? 's' : ''}` : label} aria-current={active ? 'page' : undefined}
@@ -745,8 +850,8 @@ export default function App() {
                 return (
                   <React.Fragment key={id}>
                     <div className="relative flex w-[4.75rem] shrink-0 flex-col items-center self-stretch">
-                      <button onClick={() => { tap(12); setEditingHabit(currentCategory ? { category: currentCategory, frequency: [0, 1, 2, 3, 4, 5, 6] } : {}); setIsEditorOpen(true); }}
-                        aria-label="New habit"
+                      <button onClick={() => { tap(12); if (activeTab === 'todo') { setTodoAddSignal(n => n + 1); return; } setEditingHabit(currentCategory ? { category: currentCategory, frequency: [0, 1, 2, 3, 4, 5, 6] } : {}); setIsEditorOpen(true); }}
+                        aria-label={activeTab === 'todo' ? 'New task' : 'New habit'}
                         className="nav-add group absolute top-1/2 -translate-y-1/2 flex h-[3.4rem] w-[3.4rem] items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 via-primary-600 to-violet-600 text-white shadow-[0_8px_20px_-6px_rgba(79,70,229,0.7),inset_0_1px_0_rgba(255,255,255,0.35)] transition duration-200 hover:shadow-[0_12px_28px_-6px_rgba(79,70,229,0.8),inset_0_1px_0_rgba(255,255,255,0.35)] active:scale-90">
                         <Plus size={28} strokeWidth={2.6} className="transition-transform duration-300 group-hover:rotate-90 group-active:rotate-90" />
                       </button>
@@ -760,16 +865,31 @@ export default function App() {
 
       {isEditorOpen && <HabitEditor key={editorKey} initialHabit={editingHabit} onSave={saveHabit} onDelete={deleteHabit} onClose={() => setIsEditorOpen(false)} onCategoriesChanged={refreshHabits} />}
 
+      {todoEditing && (
+        <TodoEditor key={todoEditing.id || 'new'} initial={todoEditing} lists={todoLists} onClose={() => setTodoEditing(null)}
+          onSave={t => { saveTodo(t); setTodoEditing(null); }} onDelete={removeTodo} onNewList={newTodoList} />
+      )}
+
+      {todoToast && (
+        <div role="status" className="fixed inset-x-0 bottom-28 z-[60] flex justify-center px-4 animate-in slide-in-from-bottom-4">
+          <div className="flex max-w-sm items-center gap-3 rounded-2xl bg-slate-900 py-2.5 pl-4 pr-2 text-sm font-medium text-white shadow-2xl dark:bg-white dark:text-slate-900">
+            <CheckCheck size={16} className="shrink-0 text-emerald-400 dark:text-emerald-600" />
+            <span className="min-w-0 flex-1 truncate">{todoToast.text}</span>
+            {todoToast.undo && <button onClick={undoTodo} className="rounded-lg px-2.5 py-1 text-xs font-bold text-primary-200 hover:bg-white/10 dark:text-primary">Undo</button>}
+          </div>
+        </div>
+      )}
+
       {celebration && <Celebration kind={celebration} onDone={endCelebration} />}
 
       {reminderBanner && (
         <div className="fixed top-4 left-4 right-4 z-[70] max-w-md mx-auto surface !rounded-2xl !shadow-2xl p-4 flex items-center gap-3 animate-in slide-in-from-top-4">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-primary-600 to-secondary text-white"><Bell size={18} /></div>
           <div className="flex-1 min-w-0">
-            <p className="text-sm font-bold text-slate-900 dark:text-white truncate">Time for {reminderBanner.title}</p>
+            <p className="text-sm font-bold text-slate-900 dark:text-white truncate">{reminderBanner.id.startsWith('todo:') ? 'To-do: ' : 'Time for '}{reminderBanner.title}</p>
             <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{reminderBanner.description || (reminderBanner.time ? `Scheduled at ${reminderBanner.time}` : 'Reminder')}</p>
           </div>
-          <button onClick={() => { setReminderBanner(null); setActiveTab('home'); }} className="text-xs font-bold text-primary dark:text-primary-400 px-2 py-1">View</button>
+          <button onClick={() => { const isTodo = reminderBanner.id.startsWith('todo:'); setReminderBanner(null); if (isTodo) openTodoPage(); else setActiveTab('home'); }} className="text-xs font-bold text-primary dark:text-primary-400 px-2 py-1">View</button>
           <button onClick={() => setReminderBanner(null)} aria-label="Dismiss" className="icon-btn !h-7 !w-7"><X size={16} /></button>
         </div>
       )}

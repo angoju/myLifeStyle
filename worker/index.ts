@@ -1,7 +1,7 @@
 // Cloudflare Worker for the1243.com: serves the app and, once a minute, sends phone
 // notifications for reminders that are due (Web Push), even when the app is closed.
 import { buildPushPayload } from '@block65/webcrypto-web-push';
-import { dueReminders, Habit, Log } from './schedule';
+import { dueReminders, dueTodoReminders, Habit, Log, Todo } from './schedule';
 
 interface Env {
   ASSETS: { fetch: (req: Request) => Promise<Response> };
@@ -16,6 +16,7 @@ interface Env {
 interface Job {
   id: string; endpoint: string; p256dh: string; auth: string; tz: string; last_check: string;
   habits: Habit[] | null; settings: { notifications?: boolean } | null; logs: Log[] | null;
+  todos?: Todo[] | null; // present once supabase/todos.sql has been run
 }
 
 const MAX_CATCH_UP = 10 * 60 * 1000; // never send reminders older than 10 minutes
@@ -53,7 +54,7 @@ export const runReminders = async (env: Env, now = Date.now()) => {
     checked.push(job.id);
     if (job.settings?.notifications === false) continue;
     const from = Math.max(new Date(job.last_check).getTime(), now - MAX_CATCH_UP);
-    const due = dueReminders(job.habits ?? [], job.logs ?? [], job.tz, from, now);
+    const due = [...dueReminders(job.habits ?? [], job.logs ?? [], job.tz, from, now), ...dueTodoReminders(job.todos ?? [], job.tz, from, now)];
     for (const r of due) {
       try {
         const status = await sendPush(env, job, { title: r.title, body: r.body, tag: r.tag, url: '/' });
