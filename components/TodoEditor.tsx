@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { X, Check, Trash2, Star, Timer, Sparkles, Bell, BellOff, Plus, ChevronDown, CalendarDays, Clock, Repeat, Flag, ListTodo, StickyNote } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { uploadTodoPhoto, deleteTodoPhotos, photoUrls } from '../services/photoService';
+import { X, Check, Trash2, Star, Timer, Sparkles, ImagePlus, Loader2, Camera, Bell, BellOff, Plus, ChevronDown, CalendarDays, Clock, Repeat, Flag, ListTodo, StickyNote } from 'lucide-react';
 import { Todo, TodoPriority, TodoRepeat, SubTask } from '../types';
 import PickerField from './PickerField';
 import { addDays, todayStr, REPEAT_LABEL, PRIORITY_STYLE, friendlyDate, friendlyTime } from '../services/todoService';
@@ -23,6 +24,40 @@ const chip = (on: boolean) => `rounded-full px-3 py-1.5 text-xs font-semibold tr
 const TodoEditor: React.FC<Props> = ({ initial, lists, onSave, onDelete, onClose, onNewList, onFocus, onMakeHabit }) => {
   const [t, setT] = useState<Partial<Todo>>({ list: lists[0] || 'Personal', priority: 'none', repeat: 'none', subtasks: [], ...initial });
   const [subDraft, setSubDraft] = useState('');
+  // Photos upload right away, so a new task needs its id before it is saved.
+  const draftId = useRef(initial.id || genId());
+  const added = useRef<string[]>([]);
+  const savedRef = useRef(false);
+  const [urls, setUrls] = useState<Record<string, string>>({});
+  const [uploading, setUploading] = useState(0);
+  const [photoErr, setPhotoErr] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<string | null>(null);
+  const photos = t.photos || [];
+  useEffect(() => { if (photos.length) photoUrls(photos).then(u => setUrls(prev => ({ ...prev, ...u }))).catch(() => {}); /* eslint-disable-next-line */ }, [photos.join()]);
+  // Photos added to a task that is then not saved are removed again.
+  useEffect(() => () => { if (!savedRef.current && added.current.length) deleteTodoPhotos(added.current); }, []);
+  const addPhotos = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setPhotoErr(null);
+    for (const f of Array.from(files).slice(0, 6)) {
+      setUploading(n => n + 1);
+      try {
+        const path = await uploadTodoPhoto(t.id || draftId.current, f, initial.ownerId);
+        added.current.push(path);
+        setT(prev => ({ ...prev, photos: [...(prev.photos || []), path] }));
+        const local = URL.createObjectURL(f);
+        setUrls(prev => ({ ...prev, [path]: local }));
+      } catch (e: any) { setPhotoErr(e?.message || 'Could not add the photo.'); }
+      finally { setUploading(n => n - 1); }
+    }
+  };
+  const removePhoto = (path: string) => {
+    set({ photos: photos.filter(p => p !== path) });
+    if (added.current.includes(path)) { added.current = added.current.filter(p => p !== path); deleteTodoPhotos([path]); }
+    else removedPhotos.current.push(path);
+    setViewing(null);
+  };
+  const removedPhotos = useRef<string[]>([]);
   const today = todayStr();
   const set = (patch: Partial<Todo>) => setT(prev => ({ ...prev, ...patch }));
 
@@ -33,7 +68,7 @@ const TodoEditor: React.FC<Props> = ({ initial, lists, onSave, onDelete, onClose
     const subtasks = [...(t.subtasks || []), ...(pendingSub ? [{ id: genId(), title: pendingSub, done: false }] : [])].filter(s => s.title.trim());
     const now = Date.now();
     return {
-      id: t.id || genId(),
+      id: t.id || draftId.current,
       title,
       notes: (t.notes || '').trim() || undefined,
       list: t.list || lists[0] || 'Personal',
@@ -54,7 +89,13 @@ const TodoEditor: React.FC<Props> = ({ initial, lists, onSave, onDelete, onClose
       photos: t.photos,
     } as Todo;
   };
-  const save = () => { const x = build(); if (x) onSave(x); };
+  const save = () => {
+    if (uploading) { alert('Wait for the photo to finish uploading.'); return; }
+    const x = build(); if (!x) return;
+    savedRef.current = true;
+    if (removedPhotos.current.length) deleteTodoPhotos(removedPhotos.current);
+    onSave(x);
+  };
 
   const addSub = () => {
     const title = subDraft.trim();
@@ -193,6 +234,28 @@ const TodoEditor: React.FC<Props> = ({ initial, lists, onSave, onDelete, onClose
             <textarea value={t.notes || ''} onChange={e => set({ notes: e.target.value })} rows={3} placeholder="Add details, links or an address" className="field resize-none" />
           </div>
 
+          <div>
+            <label className="field-label flex items-center gap-1.5"><Camera size={13} /> Photos</label>
+            <div className="grid grid-cols-4 gap-2">
+              {photos.map(p => (
+                <button key={p} onClick={() => setViewing(p)} className="relative aspect-square overflow-hidden rounded-xl bg-slate-100 dark:bg-white/[0.06]" aria-label="Open photo">
+                  {urls[p] ? <img src={urls[p]} alt="" className="h-full w-full object-cover" /> : <Loader2 size={16} className="absolute inset-0 m-auto animate-spin text-slate-400" />}
+                </button>
+              ))}
+              {Array.from({ length: uploading }).map((_, i) => (
+                <div key={`u${i}`} className="flex aspect-square items-center justify-center rounded-xl bg-slate-100 dark:bg-white/[0.06]"><Loader2 size={18} className="animate-spin text-primary" /></div>
+              ))}
+              {photos.length + uploading < 12 && (
+                <label className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-slate-200 text-slate-400 transition hover:border-primary-200 hover:text-primary dark:border-white/10">
+                  <ImagePlus size={20} />
+                  <span className="text-[10px] font-bold">Add</span>
+                  <input type="file" accept="image/*" multiple className="hidden" onChange={e => { addPhotos(e.target.files); e.target.value = ''; }} />
+                </label>
+              )}
+            </div>
+            {photoErr && <p role="alert" className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">{photoErr}</p>}
+          </div>
+
           {onMakeHabit && t.id && (
             <button onClick={() => { const x = build(); if (x) onMakeHabit(x); }} className="flex w-full items-center gap-3 rounded-2xl border border-dashed border-primary-200 px-4 py-3 text-left transition hover:bg-primary-50 dark:border-primary/30 dark:hover:bg-primary/10">
               <Sparkles size={18} className="shrink-0 text-primary dark:text-primary-400" />
@@ -213,6 +276,15 @@ const TodoEditor: React.FC<Props> = ({ initial, lists, onSave, onDelete, onClose
           <button onClick={save} className="btn-primary flex-1"><Check size={18} strokeWidth={2.5} /> Save</button>
         </div>
       </div>
+      {viewing && (
+        <div className="fixed inset-0 z-[70] flex flex-col bg-black/95" onClick={e => { e.stopPropagation(); setViewing(null); }}>
+          <div className="flex items-center justify-between p-4 pt-[max(env(safe-area-inset-top),16px)]">
+            <button onClick={e => { e.stopPropagation(); if (confirm('Remove this photo?')) removePhoto(viewing); }} className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-xs font-bold text-white"><Trash2 size={14} /> Remove</button>
+            <button onClick={() => setViewing(null)} aria-label="Close photo" className="rounded-full p-2 text-white/80 hover:bg-white/10"><X size={22} /></button>
+          </div>
+          <div className="flex flex-1 items-center justify-center p-3">{urls[viewing] && <img src={urls[viewing]} alt="" className="max-h-full max-w-full rounded-lg object-contain" />}</div>
+        </div>
+      )}
     </div>
   );
 };

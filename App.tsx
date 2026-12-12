@@ -23,6 +23,7 @@ import HabitEditor from './components/HabitEditor';
 import TodoEditor from './components/TodoEditor';
 import FocusTimer from './components/FocusTimer';
 import TodayTimeline from './components/TodayTimeline';
+import { deleteTodoPhotos } from './services/photoService';
 import { HomeTodoCard } from './components/TodoRow';
 
 const generateId = () => Math.random().toString(36).substr(2, 9);
@@ -453,6 +454,7 @@ export default function App() {
     const t = todos.find(x => x.id === id);
     if (!confirm(`Delete "${t?.title || 'this task'}"?`)) return;
     deleteTodo(id); refreshTodos(); setTodoEditing(null);
+    if (t?.photos?.length) deleteTodoPhotos(t.photos);
   };
   const newTodoList = (): string | null => {
     const name = window.prompt('Name of the new list:')?.trim();
@@ -880,7 +882,7 @@ export default function App() {
           <Suspense fallback={<TabLoading />}>
             <TodoScreen todos={todos} lists={todoLists} addSignal={todoAddSignal} onBack={leaveTodoPage} onToggle={toggleTodo} onSave={saveTodo}
               onEdit={t => setTodoEditing(t)} onQuickAdd={quickAddTodo}
-              onClearCompleted={ids => { const now = Date.now(); saveTodos(getAllTodos().map(t => (ids.includes(t.id) ? { ...t, deleted: true, updatedAt: now } : t))); refreshTodos(); }}
+              onClearCompleted={ids => { deleteTodoPhotos(todos.filter(t => ids.includes(t.id)).flatMap(t => t.photos || [])); const now = Date.now(); saveTodos(getAllTodos().map(t => (ids.includes(t.id) ? { ...t, deleted: true, updatedAt: now } : t))); refreshTodos(); }}
               onNewList={newTodoList} onRenameList={renameTodoList} onDeleteList={deleteTodoList}
               onDelete={swipeDeleteTodo} onReorder={reorderTodos} onTemplate={addTemplate} />
           </Suspense>
