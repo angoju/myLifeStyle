@@ -741,7 +741,7 @@ export default function App() {
                     <div className="relative flex w-[4.75rem] shrink-0 flex-col items-center self-stretch">
                       <button onClick={() => { tap(12); setEditingHabit(currentCategory ? { category: currentCategory, frequency: [0, 1, 2, 3, 4, 5, 6] } : {}); setIsEditorOpen(true); }}
                         aria-label="New habit"
-                        className="nav-add group absolute -top-[0.8rem] flex h-[3.4rem] w-[3.4rem] items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 via-primary-600 to-violet-600 text-white shadow-[0_8px_20px_-6px_rgba(79,70,229,0.7),inset_0_1px_0_rgba(255,255,255,0.35)] transition duration-200 hover:shadow-[0_12px_28px_-6px_rgba(79,70,229,0.8),inset_0_1px_0_rgba(255,255,255,0.35)] active:scale-90">
+                        className="nav-add group absolute top-1/2 -translate-y-1/2 flex h-[3.4rem] w-[3.4rem] items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 via-primary-600 to-violet-600 text-white shadow-[0_8px_20px_-6px_rgba(79,70,229,0.7),inset_0_1px_0_rgba(255,255,255,0.35)] transition duration-200 hover:shadow-[0_12px_28px_-6px_rgba(79,70,229,0.8),inset_0_1px_0_rgba(255,255,255,0.35)] active:scale-90">
                         <Plus size={28} strokeWidth={2.6} className="transition-transform duration-300 group-hover:rotate-90 group-active:rotate-90" />
                       </button>
                     </div>
