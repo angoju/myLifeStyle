@@ -27,14 +27,14 @@ const Ring: React.FC<{ pct: number; color: string; children: React.ReactNode }> 
   );
 };
 
-interface Props { today: string; onChange?: () => void; showAll?: boolean; onClose?: () => void }
+interface Props { today: string; onChange?: () => void; showAll?: boolean; onClose?: () => void; only?: 'water' }
 
-const TrackersCard: React.FC<Props> = ({ today, onChange, showAll, onClose }) => {
+const TrackersCard: React.FC<Props> = ({ today, onChange, showAll, onClose, only }) => {
   const [, bump] = useState(0);
   const [editing, setEditing] = useState(false);
   const [stepsInput, setStepsInput] = useState<string | null>(null);
   const goals = getTrackerGoals();
-  const shown = showAll ? { water: true, steps: true, mood: true } : { water: true, steps: true, mood: true, ...(getSettings().trackers || {}) };
+  const shown = only ? { water: true, steps: false, mood: false } : showAll ? { water: true, steps: true, mood: true } : { water: true, steps: true, mood: true, ...(getSettings().trackers || {}) };
   const water = getTrackerValues('water')[today] || 0;
   const steps = getTrackerValues('steps')[today] || 0;
   const mood = getTrackerValues('mood')[today] || 0;
@@ -66,7 +66,7 @@ const TrackersCard: React.FC<Props> = ({ today, onChange, showAll, onClose }) =>
   return (
     <section className="surface p-3.5">
       <div className="mb-2.5 flex items-center justify-between">
-        <h2 className="section-title">Water · steps · mood</h2>
+        <h2 className="section-title">{only ? 'Water today' : 'Water · steps · mood'}</h2>
         <div className="flex items-center gap-1">
           <button onClick={() => setEditing(e => !e)} aria-label={editing ? 'Close tracker settings' : 'Tracker settings'} className="icon-btn !h-7 !w-7">
             {editing ? <X size={15} /> : <Settings2 size={15} />}
@@ -83,12 +83,12 @@ const TrackersCard: React.FC<Props> = ({ today, onChange, showAll, onClose }) =>
               onBlur={e => { const v = parseInt(e.target.value, 10); if (v > 0) saveGoal({ water: v }); }}
               className="w-20 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-right font-semibold dark:border-white/10 dark:bg-white/[0.04] dark:text-white" />
           </label>
-          <label className="flex items-center justify-between gap-3">
+          {!only && <label className="flex items-center justify-between gap-3">
             <span className="font-medium text-slate-700 dark:text-slate-200">Steps goal</span>
             <input type="number" inputMode="numeric" min={500} step={500} defaultValue={goals.steps}
               onBlur={e => { const v = parseInt(e.target.value, 10); if (v > 0) saveGoal({ steps: v }); }}
               className="w-24 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-right font-semibold dark:border-white/10 dark:bg-white/[0.04] dark:text-white" />
-          </label>
+          </label>}
           {!showAll && (
           <div className="flex flex-wrap gap-2 pt-1">
             {(['water', 'steps', 'mood'] as const).map(k => (
@@ -102,7 +102,7 @@ const TrackersCard: React.FC<Props> = ({ today, onChange, showAll, onClose }) =>
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-2.5">
+      <div className={`grid gap-2.5 ${only ? 'grid-cols-1' : 'grid-cols-2'}`}>
         {shown.water && (
           <div className="rounded-xl bg-sky-50/80 p-2.5 dark:bg-sky-500/[0.08]">
             <div className="flex items-center gap-2">

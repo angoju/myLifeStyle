@@ -25,7 +25,6 @@ import TodayTimeline from './components/TodayTimeline';
 import { deleteTodoPhotos } from './services/photoService';
 import { SharedList, fetchShared, readSharedCache, upsertSharedTodo, deleteSharedTodo, createSharedList, joinSharedList, renameSharedList, leaveSharedList, deleteSharedList, watchShared } from './services/sharedService';
 import ShareListSheet from './components/ShareListSheet';
-import { HomeTodoCard } from './components/TodoRow';
 import TrackersCard from './components/TrackersCard';
 import HomeQuickTiles, { QuickTile } from './components/HomeQuickTiles';
 import { deleteAllMyPhotos } from './services/backupService';
@@ -899,14 +898,12 @@ export default function App() {
         {activeTab === 'home' && (
            <div className="space-y-4 h-full">
               {/* Inside a habit category, show only that category's habits. */}
-              {!currentCategory && <HomeTodoCard todos={allTodos} onOpenPage={openTodoPage} onToggle={toggleTodo} onOpen={t => setTodoEditing(t)} onDelete={swipeDeleteTodo}
-                onQuickAdd={text => quickAddTodo(text, { dueDate: todayStr() })} />}
               {!currentCategory && (
-                <HomeQuickTiles today={today} open={quickTile} reviewLabel={new Date().getDay() === 1 ? 'Last week' : 'Review'}
-                  onTap={t => { if (t === 'review') { setShowReview(true); return; } setQuickTile(q => (q === t ? null : t)); }} />
+                <HomeQuickTiles today={today} todos={allTodos} open={quickTile} reviewLabel={new Date().getDay() === 1 ? 'Last week' : 'Review'}
+                  onTap={t => { if (t === 'review') { setShowReview(true); return; } if (t === 'todo') { openTodoPage(); return; } setQuickTile(q => (q === t ? null : t)); }} />
               )}
-              {!currentCategory && quickTile && quickTile !== 'review' && (
-                <TrackersCard today={today} showAll onClose={() => setQuickTile(null)} onChange={() => setTrackerVersion(v => v + 1)} />
+              {!currentCategory && quickTile === 'water' && (
+                <TrackersCard today={today} only="water" onClose={() => setQuickTile(null)} onChange={() => setTrackerVersion(v => v + 1)} />
               )}
               {!currentCategory && (() => {
                 const plan = getSettings().weekPlans?.[weekStartOf(today)];
