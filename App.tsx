@@ -24,6 +24,8 @@ import TodoEditor from './components/TodoEditor';
 import FocusTimer from './components/FocusTimer';
 import TodayTimeline from './components/TodayTimeline';
 import { deleteTodoPhotos } from './services/photoService';
+import { SharedList, fetchShared, readSharedCache, upsertSharedTodo, deleteSharedTodo, createSharedList, joinSharedList, renameSharedList, leaveSharedList, deleteSharedList, watchShared } from './services/sharedService';
+import ShareListSheet from './components/ShareListSheet';
 import { HomeTodoCard } from './components/TodoRow';
 
 const generateId = () => Math.random().toString(36).substr(2, 9);
@@ -90,6 +92,20 @@ export default function App() {
   const [todoToast, setTodoToast] = useState<{ text: string; undo?: Todo } | null>(null);
   const [focusTodo, setFocusTodo] = useState<Todo | null>(null);
   const [digestVersion, setDigestVersion] = useState(0);
+  // Shared lists (family lists): their tasks live in Supabase, merged with your own here.
+  const [sharedLists, setSharedLists] = useState<SharedList[]>([]);
+  const [sharedTodos, setSharedTodos] = useState<Todo[]>([]);
+  const [shareSheet, setShareSheet] = useState<string | null>(null);
+  const allTodos = React.useMemo(() => [...todos, ...sharedTodos], [todos, sharedTodos]);
+  const allListNames = React.useMemo(() => [...todoLists, ...sharedLists.map(l => l.label)], [todoLists, sharedLists]);
+  const todoListsRef = useRef<string[]>([]);
+  todoListsRef.current = todoLists;
+  const refreshShared = useCallback(async () => {
+    try {
+      const c = await fetchShared(todoListsRef.current);
+      if (c) { setSharedLists(c.lists); setSharedTodos(c.todos); }
+    } catch (e) { console.warn('Shared lists:', e); }
+  }, []);
   const convertingTodo = useRef<string | null>(null);
   const [homeView, setHomeView] = useState<'routine' | 'timeline'>(() => (localStorage.getItem('lc_home_view') === 'timeline' ? 'timeline' : 'routine'));
   
@@ -110,6 +126,7 @@ export default function App() {
     clearTodoReminders();
     setTodos([]);
     setTodoEditing(null);
+    setSharedLists([]); setSharedTodos([]);
     setActiveTab('home');
   };
 
@@ -187,6 +204,9 @@ export default function App() {
     setAllLogs(getLogs());
     setTodos(getTodos());
     setTodoLists(getTodoLists());
+    const cached = readSharedCache();
+    setSharedLists(cached.lists); setSharedTodos(cached.todos);
+    window.setTimeout(refreshShared, 0);
   };
 
   // Roll over to the new day at midnight if the app is left open.
@@ -224,25 +244,44 @@ export default function App() {
   // Reminders for to-dos due today (phone push covers them when the app is closed).
   useEffect(() => {
     if (!currentUser || !notificationsOn) { clearTodoReminders(); return; }
-    scheduleTodoReminders(todos, async (t) => {
+    scheduleTodoReminders(allTodos, async (t) => {
       const asHabit = { id: `todo:${t.id}`, title: t.title, description: t.notes, time: t.time || '', category: t.list, frequency: [], enabled: true } as Habit;
       if (pushActiveHere()) { if (document.visibilityState === 'visible') setReminderBanner(asHabit); return; }
       const shown = await showSystemNotification(`To-do: ${t.title}`, `${t.time ? friendlyTime(t.time) : 'Now'} · ${t.list}${t.notes ? ` · ${t.notes}` : ''}`, `todo-${t.id}`);
       if (!shown || document.visibilityState === 'visible') setReminderBanner(asHabit);
     });
     return () => clearTodoReminders();
-  }, [currentUser, todos, notificationsOn, today]);
+  }, [currentUser, allTodos, notificationsOn, today]);
 
   // Morning plan and evening nudge while the app is open; with phone notifications on, the server sends them.
   useEffect(() => {
     if (!currentUser || !notificationsOn) { clearDigest(); return; }
-    scheduleDigest(getSettings().digest, habits, todos, async (title, body, kind) => {
+    scheduleDigest(getSettings().digest, habits, allTodos, async (title, body, kind) => {
       if (pushActiveHere()) return;
       const shown = await showSystemNotification(title, body, `digest-${kind}`);
       if (!shown || document.visibilityState === 'visible') setReminderBanner({ id: `todo:digest-${kind}`, title, description: body, time: '', category: '', frequency: [], enabled: true } as Habit);
     });
     return () => clearDigest();
-  }, [currentUser, habits, todos, notificationsOn, today, digestVersion]);
+  }, [currentUser, habits, allTodos, notificationsOn, today, digestVersion]);
+
+  // Live changes from other members, and a refresh when the app comes back to the front.
+  useEffect(() => {
+    if (!currentUser) return;
+    const stop = watchShared(refreshShared);
+    const onVis = () => { if (document.visibilityState === 'visible') refreshShared(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { stop(); document.removeEventListener('visibilitychange', onVis); };
+  }, [currentUser, refreshShared]);
+
+  // Opening an invite link (/?join=CODE) offers to join that list.
+  useEffect(() => {
+    if (!currentUser) return;
+    const code = new URLSearchParams(window.location.search).get('join');
+    if (!code) return;
+    window.history.replaceState(null, '', window.location.pathname);
+    window.setTimeout(() => joinByCode(code), 300);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser]);
 
   // Quietly fetch the other tabs after start-up, so they open instantly (and work offline).
   useEffect(() => {
@@ -347,7 +386,7 @@ export default function App() {
     setIsEditorOpen(false);
     setEditingHabit({});
     // A to-do turned into a habit leaves the to-do list.
-    if (convertingTodo.current) { deleteTodo(convertingTodo.current); convertingTodo.current = null; refreshTodos(); }
+    if (convertingTodo.current) { const c = allTodos.find(x => x.id === convertingTodo.current); if (c) dropTodo(c); convertingTodo.current = null; }
 
     // Feedback to user about when the habit will appear
     const todayIndex = new Date().getDay();
@@ -395,7 +434,27 @@ export default function App() {
     window.clearTimeout((showTodoToast as any).t);
     (showTodoToast as any).t = window.setTimeout(() => setTodoToast(null), 4000);
   };
-  const saveTodo = (t: Todo) => { upsertTodo(t); refreshTodos(); };
+  const sharedOp = (p: Promise<unknown>) => p.catch((e: any) => { showTodoToast(e?.message || 'Shared list error'); refreshShared(); });
+  const sharedIdFor = (listName: string) => sharedLists.find(l => l.label === listName)?.id;
+  const saveTodo = (t: Todo) => {
+    const target = sharedIdFor(t.list);
+    const prev = allTodos.find(x => x.id === t.id);
+    if (prev?.shared && prev.shared !== target) { setSharedTodos(list => list.filter(x => x.id !== t.id)); sharedOp(deleteSharedTodo(prev)); }
+    if (prev && !prev.shared && target) deleteTodo(t.id);
+    if (target) {
+      const st: Todo = { ...t, shared: target, updatedAt: Date.now() };
+      setSharedTodos(list => [...list.filter(x => x.id !== t.id), st]);
+      sharedOp(upsertSharedTodo(st));
+      if (prev && !prev.shared) refreshTodos();
+    } else {
+      const { shared: _s, ...own } = t;
+      upsertTodo(own as Todo); refreshTodos();
+    }
+  };
+  const dropTodo = (t: Todo) => {
+    if (t.shared) { setSharedTodos(list => list.filter(x => x.id !== t.id)); sharedOp(deleteSharedTodo(t)); }
+    else { deleteTodo(t.id); refreshTodos(); }
+  };
   const toggleTodo = (t: Todo) => {
     try { navigator.vibrate?.(10); } catch { /* not supported */ }
     if (t.done) { saveTodo({ ...t, done: false, doneAt: undefined }); return; }
@@ -405,10 +464,10 @@ export default function App() {
   };
   const undoTodo = () => { if (todoToast?.undo) saveTodo(todoToast.undo); setTodoToast(null); };
   const quickAddTodo = (text: string, defaults: Partial<Todo> = {}) => {
-    const p = parseQuickAdd(text, todoLists);
+    const p = parseQuickAdd(text, allListNames);
     const now = Date.now();
     const list = p.list || defaults.list || todoLists[0] || 'Personal';
-    if (!todoLists.includes(list)) saveTodoLists([...todoLists, list]);
+    if (!allListNames.includes(list)) saveTodoLists([...todoLists, list]);
     const dueDate = p.dueDate || defaults.dueDate;
     saveTodo({
       id: generateId(), title: p.title, list, dueDate, time: p.time, remind: !!(p.time && dueDate),
@@ -417,10 +476,11 @@ export default function App() {
     });
   };
   // Swipe-to-delete: no question asked, Undo brings it back.
-  const swipeDeleteTodo = (t: Todo) => { deleteTodo(t.id); refreshTodos(); showTodoToast(`Deleted: ${t.title}`, t); };
+  const swipeDeleteTodo = (t: Todo) => { dropTodo(t); showTodoToast(`Deleted: ${t.title}`, t); };
   const reorderTodos = (ids: string[]) => {
     const now = Date.now();
     saveTodos(getAllTodos().map(t => (ids.includes(t.id) ? { ...t, order: ids.indexOf(t.id), updatedAt: now } : t)));
+    sharedTodos.filter(t => ids.includes(t.id) && t.order !== ids.indexOf(t.id)).forEach(t => saveTodo({ ...t, order: ids.indexOf(t.id) }));
     refreshTodos();
   };
   const addTemplate = (tpl: { name: string; items: string[] }) => {
@@ -433,7 +493,7 @@ export default function App() {
     showTodoToast(`Added "${name}" with ${tpl.items.length} tasks`);
   };
   const logFocus = (id: string, minutes: number) => {
-    const t = getAllTodos().find(x => x.id === id); if (!t) return;
+    const t = allTodos.find(x => x.id === id); if (!t) return;
     const today = todayStr();
     const focus = [...(t.focus || [])];
     const i = focus.findIndex(f => f.date === today);
@@ -451,17 +511,17 @@ export default function App() {
     setIsEditorOpen(true);
   };
   const removeTodo = (id: string) => {
-    const t = todos.find(x => x.id === id);
-    if (!confirm(`Delete "${t?.title || 'this task'}"?`)) return;
-    deleteTodo(id); refreshTodos(); setTodoEditing(null);
+    const t = allTodos.find(x => x.id === id);
+    if (!t || !confirm(`Delete "${t.title}"?`)) return;
+    dropTodo(t); setTodoEditing(null);
     if (t?.photos?.length) deleteTodoPhotos(t.photos);
   };
   const newTodoList = (): string | null => {
     const name = window.prompt('Name of the new list:')?.trim();
     if (!name) return null;
-    if (!todoLists.some(l => l.toLowerCase() === name.toLowerCase())) saveTodoLists([...todoLists, name]);
+    if (!allListNames.some(l => l.toLowerCase() === name.toLowerCase())) saveTodoLists([...todoLists, name]);
     refreshTodos();
-    return todoLists.find(l => l.toLowerCase() === name.toLowerCase()) || name;
+    return allListNames.find(l => l.toLowerCase() === name.toLowerCase()) || name;
   };
   const renameTodoList = (from: string) => {
     const to = window.prompt(`Rename "${from}" to:`, from)?.trim();
@@ -481,6 +541,50 @@ export default function App() {
     saveTodoLists(left.length ? left : ['Personal']);
     refreshTodos();
   };
+  // ---- Sharing ----
+  const myName = () => currentUser?.name || currentUser?.email?.split('@')[0] || 'Me';
+  const shareOwnList = async (name: string) => {
+    try {
+      const l = await createSharedList(name, myName());
+      // Move the list's tasks into the shared list.
+      const moving = todos.filter(t => t.list === name);
+      for (const t of moving) await upsertSharedTodo({ ...t, shared: l.id, updatedAt: Date.now() });
+      const now = Date.now();
+      saveTodos(getAllTodos().map(t => (t.list === name && !t.deleted ? { ...t, deleted: true, updatedAt: now } : t)));
+      const left = todoLists.filter(x => x !== name);
+      saveTodoLists(left.length ? left : ['Personal']);
+      refreshTodos();
+      todoListsRef.current = left;
+      await refreshShared();
+      setShareSheet(l.id);
+    } catch (e: any) { alert(e?.message || 'Could not share the list.'); }
+  };
+  const newSharedList = async () => {
+    const name = window.prompt('Name of the shared list (e.g. Family shopping):')?.trim();
+    if (!name) return;
+    try { const l = await createSharedList(name, myName()); await refreshShared(); setShareSheet(l.id); }
+    catch (e: any) { alert(e?.message || 'Could not create the list.'); }
+  };
+  const joinByCode = async (code?: string) => {
+    const c = (code ?? window.prompt('Enter the invite code you were sent:') ?? '').trim();
+    if (!c) return;
+    try { await joinSharedList(c, myName()); await refreshShared(); showTodoToast('Joined the shared list'); openTodoPage(); }
+    catch (e: any) { alert(e?.message || 'Could not join the list.'); }
+  };
+  const renameShared = async (id: string) => {
+    const l = sharedLists.find(x => x.id === id); if (!l) return;
+    const to = window.prompt(`Rename "${l.name}" for everyone to:`, l.name)?.trim();
+    if (!to || to === l.name) return;
+    try { await renameSharedList(id, to); await refreshShared(); } catch (e: any) { alert(e?.message); }
+  };
+  const leaveShared = async (id: string) => {
+    const l = sharedLists.find(x => x.id === id); if (!l) return;
+    const owner = l.owner_id === currentUser?.id;
+    if (!confirm(owner ? `Delete "${l.name}" for everyone? Its tasks are removed for all members.` : `Leave "${l.name}"? You can join again with the invite code.`)) return;
+    try { owner ? await deleteSharedList(id) : await leaveSharedList(id); setShareSheet(null); await refreshShared(); }
+    catch (e: any) { alert(e?.message); }
+  };
+
   // The to-do page sits on top of Today, so the phone's back button returns to Today.
   const openTodoPage = () => {
     if (activeTab !== 'todo') window.history.pushState({ todo: true }, '');
@@ -744,7 +848,7 @@ export default function App() {
       <main className="flex-1 px-4 sm:px-6 py-6 overflow-y-auto w-full max-w-2xl mx-auto pb-32">
         {activeTab === 'home' && (
            <div className="space-y-4 h-full">
-              <HomeTodoCard todos={todos} onOpenPage={openTodoPage} onToggle={toggleTodo} onOpen={t => setTodoEditing(t)} onDelete={swipeDeleteTodo}
+              <HomeTodoCard todos={allTodos} onOpenPage={openTodoPage} onToggle={toggleTodo} onOpen={t => setTodoEditing(t)} onDelete={swipeDeleteTodo}
                 onQuickAdd={text => quickAddTodo(text, { dueDate: todayStr() })} />
               {activeHabits.length > 0 ? (
                 <>
@@ -789,7 +893,7 @@ export default function App() {
                     )}
                     {showTimeline ? (
                       <TodayTimeline habits={activeHabits} statusOf={statusOfHabit} kindOf={h => getCategoryKind(h.category, categories)} isMedicine={isMedicineHabit}
-                        todos={todos} onTodoToggle={toggleTodo} onTodoOpen={t => setTodoEditing(t)}
+                        todos={allTodos} onTodoToggle={toggleTodo} onTodoOpen={t => setTodoEditing(t)}
                         onHabitDone={(h, done) => handleHabitAction(h.id, done ? HabitStatus.COMPLETED : HabitStatus.PENDING)}
                         onHabitOpen={h => { setHomeView('routine'); localStorage.setItem('lc_home_view', 'routine'); setOpenCategory(h.category); }} />
                     ) : (<>
@@ -880,11 +984,12 @@ export default function App() {
         )}
         {activeTab === 'todo' && (
           <Suspense fallback={<TabLoading />}>
-            <TodoScreen todos={todos} lists={todoLists} addSignal={todoAddSignal} onBack={leaveTodoPage} onToggle={toggleTodo} onSave={saveTodo}
+            <TodoScreen todos={allTodos} lists={allListNames} sharedLists={sharedLists} myId={currentUser.id} addSignal={todoAddSignal} onBack={leaveTodoPage} onToggle={toggleTodo} onSave={saveTodo}
               onEdit={t => setTodoEditing(t)} onQuickAdd={quickAddTodo}
-              onClearCompleted={ids => { deleteTodoPhotos(todos.filter(t => ids.includes(t.id)).flatMap(t => t.photos || [])); const now = Date.now(); saveTodos(getAllTodos().map(t => (ids.includes(t.id) ? { ...t, deleted: true, updatedAt: now } : t))); refreshTodos(); }}
+              onClearCompleted={ids => { deleteTodoPhotos(allTodos.filter(t => ids.includes(t.id) && !t.shared).flatMap(t => t.photos || [])); sharedTodos.filter(t => ids.includes(t.id)).forEach(dropTodo); const now = Date.now(); saveTodos(getAllTodos().map(t => (ids.includes(t.id) ? { ...t, deleted: true, updatedAt: now } : t))); refreshTodos(); }}
               onNewList={newTodoList} onRenameList={renameTodoList} onDeleteList={deleteTodoList}
-              onDelete={swipeDeleteTodo} onReorder={reorderTodos} onTemplate={addTemplate} />
+              onDelete={swipeDeleteTodo} onReorder={reorderTodos} onTemplate={addTemplate}
+              onShareList={shareOwnList} onNewShared={newSharedList} onJoin={() => joinByCode()} onInvite={id => setShareSheet(id)} onRenameShared={renameShared} onLeaveShared={leaveShared} />
           </Suspense>
         )}
         {activeTab === 'dashboard' && <Suspense fallback={<TabLoading />}><Dashboard habits={habits} categories={categories} /></Suspense>}
@@ -940,7 +1045,7 @@ export default function App() {
       {isEditorOpen && <HabitEditor key={editorKey} initialHabit={editingHabit} onSave={saveHabit} onDelete={deleteHabit} onClose={() => { setIsEditorOpen(false); convertingTodo.current = null; }} onCategoriesChanged={refreshHabits} />}
 
       {todoEditing && (
-        <TodoEditor key={todoEditing.id || 'new'} initial={todoEditing} lists={todoLists} onClose={() => setTodoEditing(null)}
+        <TodoEditor key={todoEditing.id || 'new'} initial={todoEditing} lists={allListNames} folderFor={list => { const id = sharedIdFor(list); return id ? `shared/${id}` : undefined; }} onClose={() => setTodoEditing(null)}
           onSave={t => { saveTodo(t); setTodoEditing(null); }} onDelete={removeTodo} onNewList={newTodoList}
           onFocus={t => { saveTodo(t); setTodoEditing(null); setFocusTodo(t); }} onMakeHabit={makeHabitFromTodo} />
       )}
@@ -949,7 +1054,7 @@ export default function App() {
         // A focus timer that was hidden while running: a pill to get back to it.
         let f: { todoId: string; endsAt: number | null } | null = null;
         try { f = JSON.parse(localStorage.getItem('lc_focus_timer') || 'null'); } catch { /* ignore */ }
-        const t = f?.endsAt ? todos.find(x => x.id === f!.todoId) : undefined;
+        const t = f?.endsAt ? allTodos.find(x => x.id === f!.todoId) : undefined;
         if (!t) return null;
         const over = f!.endsAt! <= Date.now();
         return (
@@ -961,9 +1066,14 @@ export default function App() {
       })()}
 
       {focusTodo && (
-        <FocusTimer todo={todos.find(t => t.id === focusTodo.id) || focusTodo} onClose={() => setFocusTodo(null)}
+        <FocusTimer todo={allTodos.find(t => t.id === focusTodo.id) || focusTodo} onClose={() => setFocusTodo(null)}
           onLog={m => logFocus(focusTodo.id, m)}
-          onDone={() => { const t = getTodos().find(x => x.id === focusTodo.id); if (t && !t.done) toggleTodo(t); setFocusTodo(null); }} />
+          onDone={() => { const t = allTodos.find(x => x.id === focusTodo.id); if (t && !t.done) toggleTodo(t); setFocusTodo(null); }} />
+      )}
+
+      {shareSheet && sharedLists.find(l => l.id === shareSheet) && (
+        <ShareListSheet list={sharedLists.find(l => l.id === shareSheet)!} myId={currentUser.id} onClose={() => setShareSheet(null)}
+          onChanged={refreshShared} onLeave={() => leaveShared(shareSheet)} onRename={() => renameShared(shareSheet)} />
       )}
 
       {todoToast && (

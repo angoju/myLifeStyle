@@ -1,7 +1,8 @@
 import React, { useMemo, useState, useEffect, useRef } from 'react';
-import { ArrowLeft, Search, X, Plus, LayoutTemplate, Timer, Star, Mic, ChevronLeft, ChevronRight, ChevronDown, Pencil, Trash2, CalendarDays, ListTodo, TrendingUp, Sparkles, Repeat, Flag, Clock, CheckCircle2, Flame, AlertCircle } from 'lucide-react';
+import { ArrowLeft, Search, X, Plus, LayoutTemplate, Timer, Users, UserPlus, Share2, LogOut, Star, Mic, ChevronLeft, ChevronRight, ChevronDown, Pencil, Trash2, CalendarDays, ListTodo, TrendingUp, Sparkles, Repeat, Flag, Clock, CheckCircle2, Flame, AlertCircle } from 'lucide-react';
 import { Todo } from '../types';
 import { TodoRow } from './TodoRow';
+import type { SharedList } from '../services/sharedService';
 import { todayStr, addDays, parseDate, compareTodos, friendlyDate, friendlyTime, isOverdue, occurrencesBetween, completionDates, parseQuickAdd, REPEAT_LABEL, PRIORITY_STYLE } from '../services/todoService';
 import { toLocalDateString } from '../services/storageService';
 
@@ -24,6 +25,14 @@ interface Props {
   onDelete: (t: Todo) => void;
   onReorder: (ids: string[]) => void;
   onTemplate: (tpl: { name: string; items: string[] }) => void;
+  sharedLists: SharedList[];
+  myId: string;
+  onShareList: (name: string) => void;
+  onNewShared: () => void;
+  onJoin: () => void;
+  onInvite: (id: string) => void;
+  onRenameShared: (id: string) => void;
+  onLeaveShared: (id: string) => void;
 }
 
 // Voice input where the browser has it (Chrome on Android, Safari).
@@ -85,18 +94,20 @@ const SortableRows: React.FC<{ items: Todo[]; render: (t: Todo, drag: { onDragSt
 };
 
 // Ready-made lists to start from.
-export const TEMPLATES: { name: string; emoji: string; items: string[] }[] = [
-  { name: 'Morning routine', emoji: '🌅', items: ['Drink a glass of water', 'Make the bed', '10 min stretching', 'Plan the top 3 tasks', 'Healthy breakfast'] },
-  { name: 'Travel packing', emoji: '🧳', items: ['ID / passport and tickets', 'Phone charger and power bank', 'Medicines', 'Clothes for each day', 'Toothbrush and toiletries', 'Snacks and water bottle', 'Lock doors, switch off gas'] },
-  { name: 'Grocery run', emoji: '🛒', items: ['Rice and dal', 'Vegetables', 'Fruits', 'Milk and curd', 'Oil and spices', 'Bread and eggs'] },
-  { name: 'Weekly cleaning', emoji: '🧹', items: ['Change bed sheets', 'Clean the kitchen', 'Clean bathrooms', 'Mop the floors', 'Laundry', 'Take out recycling'] },
-  { name: 'Workday start', emoji: '💼', items: ['Check calendar', 'Reply to urgent mail', 'Pick one deep-work task', 'Stand-up notes', 'Plan breaks'] },
-  { name: 'Birthday party', emoji: '🎂', items: ['Guest list and invites', 'Order the cake', 'Decorations', 'Return gifts', 'Food and drinks', 'Camera charged'] },
-  { name: 'Month-end money', emoji: '💰', items: ['Pay rent', 'Pay electricity and water bills', 'Mobile and internet recharge', 'Credit card bill', 'Move savings / SIP', 'Note expenses'] },
+export const TEMPLATES: { name: string; color: string; emoji: string; items: string[] }[] = [
+  { name: 'Morning routine', color: 'from-amber-400 to-orange-500', emoji: '🌅', items: ['Drink a glass of water', 'Make the bed', '10 min stretching', 'Plan the top 3 tasks', 'Healthy breakfast'] },
+  { name: 'Travel packing', color: 'from-sky-400 to-blue-600', emoji: '🧳', items: ['ID / passport and tickets', 'Phone charger and power bank', 'Medicines', 'Clothes for each day', 'Toothbrush and toiletries', 'Snacks and water bottle', 'Lock doors, switch off gas'] },
+  { name: 'Grocery run', color: 'from-lime-400 to-emerald-600', emoji: '🛒', items: ['Rice and dal', 'Vegetables', 'Fruits', 'Milk and curd', 'Oil and spices', 'Bread and eggs'] },
+  { name: 'Weekly cleaning', color: 'from-cyan-400 to-teal-600', emoji: '🧹', items: ['Change bed sheets', 'Clean the kitchen', 'Clean bathrooms', 'Mop the floors', 'Laundry', 'Take out recycling'] },
+  { name: 'Workday start', color: 'from-indigo-400 to-violet-600', emoji: '💼', items: ['Check calendar', 'Reply to urgent mail', 'Pick one deep-work task', 'Stand-up notes', 'Plan breaks'] },
+  { name: 'Birthday party', color: 'from-pink-400 to-rose-600', emoji: '🎂', items: ['Guest list and invites', 'Order the cake', 'Decorations', 'Return gifts', 'Food and drinks', 'Camera charged'] },
+  { name: 'Month-end money', color: 'from-yellow-400 to-amber-600', emoji: '💰', items: ['Pay rent', 'Pay electricity and water bills', 'Mobile and internet recharge', 'Credit card bill', 'Move savings / SIP', 'Note expenses'] },
 ];
 
-const TodoScreen: React.FC<Props> = ({ todos, lists, addSignal, onBack, onToggle, onSave, onEdit, onQuickAdd, onClearCompleted, onNewList, onRenameList, onDeleteList, onDelete, onReorder, onTemplate }) => {
+const TodoScreen: React.FC<Props> = ({ todos, lists, addSignal, onBack, onToggle, onSave, onEdit, onQuickAdd, onClearCompleted, onNewList, onRenameList, onDeleteList, onDelete, onReorder, onTemplate, sharedLists, myId, onShareList, onNewShared, onJoin, onInvite, onRenameShared, onLeaveShared }) => {
   const [showTemplates, setShowTemplates] = useState(false);
+  const [showShareMenu, setShowShareMenu] = useState(false);
+  const sharedOf = (name: string) => sharedLists.find(l => l.label === name);
   const [view, setView] = useState<View>('tasks');
   const [filter, setFilter] = useState<Filter>({ kind: 'all' });
   const [query, setQuery] = useState('');
@@ -272,16 +283,64 @@ const TodoScreen: React.FC<Props> = ({ todos, lists, addSignal, onBack, onToggle
             <button onClick={() => setFilter({ kind: 'all' })} className={chipCls(filter.kind === 'all')}>All <span className="opacity-60">{openCount}</span></button>
             <button onClick={() => setFilter({ kind: 'starred' })} className={chipCls(filter.kind === 'starred')}><Star size={13} className={filter.kind === 'starred' ? '' : 'text-amber-400'} /> Starred</button>
             {lists.map(l => (
-              <button key={l} onClick={() => setFilter({ kind: 'list', name: l })} className={chipCls(activeList === l)}>{l} {listCount(l) > 0 && <span className="opacity-60">{listCount(l)}</span>}</button>
+              <button key={l} onClick={() => setFilter({ kind: 'list', name: l })} className={chipCls(activeList === l)}>{sharedOf(l) && <Users size={13} className={activeList === l ? '' : 'text-emerald-500'} />}{l} {listCount(l) > 0 && <span className="opacity-60">{listCount(l)}</span>}</button>
             ))}
             <button onClick={() => { const n = onNewList(); if (n) setFilter({ kind: 'list', name: n }); }} aria-label="New list" className={chipCls(false)}><Plus size={14} /> List</button>
-            <button onClick={() => setShowTemplates(true)} className={chipCls(false)}><LayoutTemplate size={13} /> Templates</button>
+            <button onClick={() => setShowShareMenu(true)} className={chipCls(false)}><Users size={13} className="text-emerald-500" /> Family</button>
+            <button onClick={() => setShowTemplates(true)} className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-gradient-to-r from-amber-400 via-pink-500 to-violet-500 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm transition active:scale-95"><LayoutTemplate size={13} /> Templates</button>
           </div>
-          {activeList && (
-            <div className="-mt-1 flex items-center gap-2 px-1 text-xs">
+          {activeList && !sharedOf(activeList) && (
+            <div className="-mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs">
               <span className="flex-1 font-semibold text-slate-400">{listCount(activeList)} open in {activeList}</span>
+              <button onClick={() => onShareList(activeList)} className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-400"><Share2 size={12} /> Share</button>
               <button onClick={() => onRenameList(activeList)} className="inline-flex items-center gap-1 font-semibold text-slate-500 hover:text-primary dark:text-slate-400"><Pencil size={12} /> Rename</button>
-              <button onClick={() => { onDeleteList(activeList); setFilter({ kind: 'all' }); }} className="inline-flex items-center gap-1 font-semibold text-red-500"><Trash2 size={12} /> Delete list</button>
+              <button onClick={() => { onDeleteList(activeList); setFilter({ kind: 'all' }); }} className="inline-flex items-center gap-1 font-semibold text-red-500"><Trash2 size={12} /> Delete</button>
+            </div>
+          )}
+          {activeList && sharedOf(activeList) && (() => {
+            const sl = sharedOf(activeList)!;
+            const owner = sl.owner_id === myId;
+            return (
+              <div className="-mt-1 flex items-center gap-3 rounded-2xl bg-emerald-50 px-3 py-2.5 text-xs dark:bg-emerald-500/10">
+                <div className="flex -space-x-2">
+                  {sl.members.slice(0, 4).map(m => (
+                    <span key={m.user_id} title={m.display_name || ''} className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-500 text-[11px] font-bold text-white ring-2 ring-emerald-50 dark:ring-card">{(m.display_name || '?').slice(0, 1).toUpperCase()}</span>
+                  ))}
+                </div>
+                <span className="min-w-0 flex-1 font-semibold text-emerald-800 dark:text-emerald-200">Shared · {sl.members.length} member{sl.members.length === 1 ? '' : 's'}</span>
+                <button onClick={() => onInvite(sl.id)} className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-3 py-1.5 font-bold text-white"><UserPlus size={13} /> Invite</button>
+                {owner && <button onClick={() => onRenameShared(sl.id)} aria-label="Rename list" className="text-emerald-700 dark:text-emerald-300"><Pencil size={14} /></button>}
+                <button onClick={() => { onLeaveShared(sl.id); }} aria-label={owner ? 'Delete list' : 'Leave list'} className="text-rose-500">{owner ? <Trash2 size={14} /> : <LogOut size={14} />}</button>
+              </div>
+            );
+          })()}
+
+          {showShareMenu && (
+            <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 backdrop-blur-sm animate-in fade-in sm:items-center sm:p-4" onClick={() => setShowShareMenu(false)}>
+              <div onClick={e => e.stopPropagation()} className="w-full max-w-md rounded-t-3xl bg-white p-5 shadow-2xl animate-in slide-in-from-bottom-10 dark:bg-card sm:rounded-3xl">
+                <div className="mb-4 flex items-center justify-between">
+                  <div><h2 className="text-lg font-bold text-slate-900 dark:text-white">Family lists</h2><p className="text-xs text-slate-500 dark:text-slate-400">Lists you share: everyone can add and tick off tasks</p></div>
+                  <button onClick={() => setShowShareMenu(false)} aria-label="Close" className="icon-btn"><X size={20} /></button>
+                </div>
+                {sharedLists.length > 0 && (
+                  <ul className="mb-3 space-y-1.5">
+                    {sharedLists.map(l => (
+                      <li key={l.id}>
+                        <button onClick={() => { setShowShareMenu(false); setFilter({ kind: 'list', name: l.label }); }} className="flex w-full items-center gap-3 rounded-xl bg-slate-50 px-3 py-2.5 text-left dark:bg-white/[0.04]">
+                          <Users size={16} className="text-emerald-500" />
+                          <span className="flex-1 truncate text-sm font-semibold text-slate-800 dark:text-slate-100">{l.label}</span>
+                          <span className="text-xs text-slate-400">{l.members.length} 👤</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="grid gap-2">
+                  <button onClick={() => { setShowShareMenu(false); onNewShared(); }} className="btn-primary !py-3"><Plus size={16} /> New shared list</button>
+                  <button onClick={() => { setShowShareMenu(false); onJoin(); }} className="btn-ghost !py-3"><UserPlus size={16} /> Join with a code</button>
+                  {activeList && !sharedOf(activeList) && <button onClick={() => { setShowShareMenu(false); onShareList(activeList); }} className="btn-ghost !py-3"><Share2 size={16} /> Share "{activeList}"</button>}
+                </div>
+              </div>
             </div>
           )}
 
@@ -321,7 +380,22 @@ const TodoScreen: React.FC<Props> = ({ todos, lists, addSignal, onBack, onToggle
               <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary-50 text-primary dark:bg-primary/15 dark:text-primary-400"><ListTodo size={26} /></div>
               <h2 className="text-base font-bold text-slate-900 dark:text-white">{query ? 'Nothing matches' : 'No tasks here yet'}</h2>
               <p className="mt-1 max-w-xs text-sm text-slate-500 dark:text-slate-400">{query ? 'Try another word.' : 'Type above, or tap + below. Try “Call amma tomorrow 6pm” or “Gym every weekday 7am”.'}</p>
-              {!query && <button onClick={() => setShowTemplates(true)} className="btn-ghost mt-4 !py-2 text-xs"><LayoutTemplate size={14} /> Start from a template</button>}
+              {!query && (
+                <div className="mt-6 w-full text-left">
+                  <p className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400"><LayoutTemplate size={13} /> Start from a template</p>
+                  <div className="-mx-6 flex gap-2.5 overflow-x-auto px-6 pb-1">
+                    {TEMPLATES.map(tpl => (
+                      <button key={tpl.name} onClick={() => onTemplate(tpl)}
+                        className={`relative flex w-32 shrink-0 flex-col items-start overflow-hidden rounded-2xl bg-gradient-to-br ${tpl.color} p-3 text-left text-white shadow-md transition active:scale-95`}>
+                        <span aria-hidden className="pointer-events-none absolute -right-2 -top-2 text-5xl opacity-25">{tpl.emoji}</span>
+                        <span className="text-2xl">{tpl.emoji}</span>
+                        <span className="mt-2 text-xs font-bold leading-tight">{tpl.name}</span>
+                        <span className="mt-0.5 text-[10px] font-semibold text-white/80">{tpl.items.length} tasks</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <div className="space-y-3">
@@ -350,19 +424,19 @@ const TodoScreen: React.FC<Props> = ({ todos, lists, addSignal, onBack, onToggle
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 backdrop-blur-sm animate-in fade-in sm:items-center sm:p-4" onClick={() => setShowTemplates(false)}>
           <div onClick={e => e.stopPropagation()} className="flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl animate-in slide-in-from-bottom-10 dark:bg-card sm:rounded-3xl">
             <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-white/[0.06]">
-              <div><h2 className="text-lg font-bold text-slate-900 dark:text-white">Templates</h2><p className="text-xs text-slate-500 dark:text-slate-400">Adds a ready-made list you can edit</p></div>
+              <div><h2 className="text-lg font-bold text-slate-900 dark:text-white">Start from a template</h2><p className="text-xs text-slate-500 dark:text-slate-400">Tap one to add a ready-made list you can edit</p></div>
               <button onClick={() => setShowTemplates(false)} aria-label="Close" className="icon-btn"><X size={20} /></button>
             </div>
-            <ul className="flex-1 space-y-2 overflow-y-auto p-4">
-              {TEMPLATES.map(tpl => (
-                <li key={tpl.name}>
-                  <button onClick={() => { onTemplate(tpl); setShowTemplates(false); }} className="flex w-full items-center gap-3 rounded-2xl border border-slate-200 p-3 text-left transition hover:border-primary-200 hover:bg-primary-50/50 active:scale-[0.99] dark:border-white/10 dark:hover:bg-primary/10">
-                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-xl dark:bg-white/[0.06]">{tpl.emoji}</span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-bold text-slate-900 dark:text-white">{tpl.name}</span>
-                      <span className="block truncate text-xs text-slate-500 dark:text-slate-400">{tpl.items.length} tasks · {tpl.items.slice(0, 3).join(', ')}…</span>
-                    </span>
-                    <Plus size={18} className="text-primary dark:text-primary-400" />
+            <ul className="grid flex-1 grid-cols-2 gap-3 overflow-y-auto p-4">
+              {TEMPLATES.map((tpl, i) => (
+                <li key={tpl.name} className="row-in" style={{ animationDelay: `${i * 40}ms` }}>
+                  <button onClick={() => { onTemplate(tpl); setShowTemplates(false); }}
+                    className={`relative flex h-full w-full flex-col items-start overflow-hidden rounded-2xl bg-gradient-to-br ${tpl.color} p-3.5 text-left text-white shadow-lg shadow-slate-900/10 transition active:scale-[0.97]`}>
+                    <span aria-hidden className="pointer-events-none absolute -right-3 -top-3 text-6xl opacity-25">{tpl.emoji}</span>
+                    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/25 text-xl backdrop-blur">{tpl.emoji}</span>
+                    <span className="mt-3 block text-sm font-bold leading-tight">{tpl.name}</span>
+                    <span className="mt-1 line-clamp-2 block text-[11px] leading-snug text-white/80">{tpl.items.slice(0, 3).join(', ')}…</span>
+                    <span className="mt-2.5 inline-flex items-center gap-1 rounded-full bg-white/25 px-2 py-0.5 text-[10px] font-bold"><Plus size={11} strokeWidth={3} /> {tpl.items.length} tasks</span>
                   </button>
                 </li>
               ))}

@@ -29,9 +29,10 @@ const friendly = (msg = '') =>
   : /fetch|network/i.test(msg) ? 'No internet. Try again when you are online.'
   : msg || 'Could not upload the photo.';
 
-export const uploadTodoPhoto = async (todoId: string, file: File, ownerId?: string): Promise<string> => {
+// `folder` is the owner's user id (default) or shared/<list id> for a shared list.
+export const uploadTodoPhoto = async (todoId: string, file: File, folder?: string): Promise<string> => {
   if (!supabase) throw new Error('Photos need the cloud account.');
-  const uid = ownerId || getCurrentUserId();
+  const uid = folder || getCurrentUserId();
   if (!uid) throw new Error('Please sign in again.');
   const blob = await compress(file);
   const path = `${uid}/${todoId}/${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}.jpg`;

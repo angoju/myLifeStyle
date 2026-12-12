@@ -119,7 +119,6 @@ export interface Todo {
   order?: number;     // manual position after drag-to-reorder
   photos?: string[];  // storage paths of attached photos
   shared?: string;    // id of the shared list this task belongs to
-  ownerId?: string;   // shared tasks: whose photo folder to use
   focus?: { date: string; minutes: number }[]; // focus-timer sessions
   createdAt: number;
   updatedAt: number;  // newest copy wins when two devices sync

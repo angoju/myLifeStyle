@@ -17,11 +17,12 @@ interface Props {
   onNewList: () => string | null;
   onFocus?: (t: Todo) => void;
   onMakeHabit?: (t: Todo) => void;
+  folderFor?: (list: string) => string | undefined; // where photos of a task in this list go
 }
 
 const chip = (on: boolean) => `rounded-full px-3 py-1.5 text-xs font-semibold transition active:scale-95 ${on ? 'bg-primary text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-white/[0.06] dark:text-slate-300'}`;
 
-const TodoEditor: React.FC<Props> = ({ initial, lists, onSave, onDelete, onClose, onNewList, onFocus, onMakeHabit }) => {
+const TodoEditor: React.FC<Props> = ({ initial, lists, onSave, onDelete, onClose, onNewList, onFocus, onMakeHabit, folderFor }) => {
   const [t, setT] = useState<Partial<Todo>>({ list: lists[0] || 'Personal', priority: 'none', repeat: 'none', subtasks: [], ...initial });
   const [subDraft, setSubDraft] = useState('');
   // Photos upload right away, so a new task needs its id before it is saved.
@@ -42,7 +43,7 @@ const TodoEditor: React.FC<Props> = ({ initial, lists, onSave, onDelete, onClose
     for (const f of Array.from(files).slice(0, 6)) {
       setUploading(n => n + 1);
       try {
-        const path = await uploadTodoPhoto(t.id || draftId.current, f, initial.ownerId);
+        const path = await uploadTodoPhoto(t.id || draftId.current, f, t.shared ? `shared/${t.shared}` : folderFor?.(t.list || ''));
         added.current.push(path);
         setT(prev => ({ ...prev, photos: [...(prev.photos || []), path] }));
         const local = URL.createObjectURL(f);
