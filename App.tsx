@@ -397,15 +397,21 @@ export default function App() {
   const [pill, setPill] = useState<{ left: number; width: number } | null>(null);
   const [navHidden, setNavHidden] = useState(false);
   useLayoutEffect(() => {
+    // offsetLeft/offsetWidth are relative to the bar and ignore the tap-scale transform.
     const place = () => {
       const bar = navBarRef.current, el = tabRefs.current[activeTab];
       if (!bar || !el) return setPill(null);
-      const b = bar.getBoundingClientRect(), r = el.getBoundingClientRect();
-      setPill({ left: r.left - b.left, width: r.width });
+      setPill(p => (p && p.left === el.offsetLeft && p.width === el.offsetWidth ? p : { left: el.offsetLeft, width: el.offsetWidth }));
     };
     place();
+    // Styles and the web font arrive after the first paint on a refresh, which changes tab widths:
+    // re-measure whenever the bar or any tab changes size, and once fonts are ready.
+    const ro = new ResizeObserver(place);
+    if (navBarRef.current) ro.observe(navBarRef.current);
+    Object.values(tabRefs.current).forEach(t => { if (t) ro.observe(t as HTMLButtonElement); });
+    document.fonts?.ready.then(place).catch(() => {});
     window.addEventListener('resize', place);
-    return () => window.removeEventListener('resize', place);
+    return () => { ro.disconnect(); window.removeEventListener('resize', place); };
   }, [activeTab, currentUser, authReady]);
   useEffect(() => {
     let last = window.scrollY;
