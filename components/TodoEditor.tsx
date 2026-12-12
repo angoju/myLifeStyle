@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Check, Trash2, Star, Bell, BellOff, Plus, ChevronDown, CalendarDays, Clock, Repeat, Flag, ListTodo, StickyNote } from 'lucide-react';
+import { X, Check, Trash2, Star, Timer, Sparkles, Bell, BellOff, Plus, ChevronDown, CalendarDays, Clock, Repeat, Flag, ListTodo, StickyNote } from 'lucide-react';
 import { Todo, TodoPriority, TodoRepeat, SubTask } from '../types';
 import { addDays, todayStr, REPEAT_LABEL, PRIORITY_STYLE, friendlyDate, friendlyTime } from '../services/todoService';
 
@@ -33,23 +33,25 @@ interface Props {
   onDelete?: (id: string) => void;
   onClose: () => void;
   onNewList: () => string | null;
+  onFocus?: (t: Todo) => void;
+  onMakeHabit?: (t: Todo) => void;
 }
 
 const chip = (on: boolean) => `rounded-full px-3 py-1.5 text-xs font-semibold transition active:scale-95 ${on ? 'bg-primary text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-white/[0.06] dark:text-slate-300'}`;
 
-const TodoEditor: React.FC<Props> = ({ initial, lists, onSave, onDelete, onClose, onNewList }) => {
+const TodoEditor: React.FC<Props> = ({ initial, lists, onSave, onDelete, onClose, onNewList, onFocus, onMakeHabit }) => {
   const [t, setT] = useState<Partial<Todo>>({ list: lists[0] || 'Personal', priority: 'none', repeat: 'none', subtasks: [], ...initial });
   const [subDraft, setSubDraft] = useState('');
   const today = todayStr();
   const set = (patch: Partial<Todo>) => setT(prev => ({ ...prev, ...patch }));
 
-  const save = () => {
+  const build = (): Todo | null => {
     const title = (t.title || '').trim();
-    if (!title) { alert('Please type what you need to do.'); return; }
+    if (!title) { alert('Please type what you need to do.'); return null; }
     const pendingSub = subDraft.trim();
     const subtasks = [...(t.subtasks || []), ...(pendingSub ? [{ id: genId(), title: pendingSub, done: false }] : [])].filter(s => s.title.trim());
     const now = Date.now();
-    onSave({
+    return {
       id: t.id || genId(),
       title,
       notes: (t.notes || '').trim() || undefined,
@@ -65,8 +67,13 @@ const TodoEditor: React.FC<Props> = ({ initial, lists, onSave, onDelete, onClose
       doneAt: t.doneAt,
       createdAt: t.createdAt || now,
       updatedAt: now,
-    });
+      order: t.order,
+      focus: t.focus,
+      history: t.history,
+      photos: t.photos,
+    } as Todo;
   };
+  const save = () => { const x = build(); if (x) onSave(x); };
 
   const addSub = () => {
     const title = subDraft.trim();
@@ -92,6 +99,11 @@ const TodoEditor: React.FC<Props> = ({ initial, lists, onSave, onDelete, onClose
         <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4 dark:border-white/[0.06]">
           <h2 className="text-lg font-bold text-slate-900 dark:text-white">{t.id ? 'Edit task' : 'New task'}</h2>
           <div className="flex items-center gap-1">
+            {onFocus && (
+              <button onClick={() => { const x = build(); if (x) onFocus(x); }} className="mr-1 inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1.5 text-xs font-bold text-primary hover:bg-indigo-100 dark:bg-primary/15 dark:text-primary-400">
+                <Timer size={14} /> Focus
+              </button>
+            )}
             <button onClick={() => set({ starred: !t.starred })} aria-label={t.starred ? 'Unstar' : 'Star'} aria-pressed={!!t.starred} className="icon-btn">
               <Star size={20} className={t.starred ? 'fill-amber-400 text-amber-400' : ''} />
             </button>
@@ -199,6 +211,16 @@ const TodoEditor: React.FC<Props> = ({ initial, lists, onSave, onDelete, onClose
             <label className="field-label flex items-center gap-1.5"><StickyNote size={13} /> Notes</label>
             <textarea value={t.notes || ''} onChange={e => set({ notes: e.target.value })} rows={3} placeholder="Add details, links or an address" className="field resize-none" />
           </div>
+
+          {onMakeHabit && t.id && (
+            <button onClick={() => { const x = build(); if (x) onMakeHabit(x); }} className="flex w-full items-center gap-3 rounded-2xl border border-dashed border-primary-200 px-4 py-3 text-left transition hover:bg-primary-50 dark:border-primary/30 dark:hover:bg-primary/10">
+              <Sparkles size={18} className="shrink-0 text-primary dark:text-primary-400" />
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-bold text-slate-900 dark:text-white">Turn into a daily habit</span>
+                <span className="block text-xs text-slate-500 dark:text-slate-400">Moves it to your routine with streaks and reminders</span>
+              </span>
+            </button>
+          )}
         </div>
 
         <div className="flex gap-3 border-t border-slate-100 px-5 py-4 dark:border-white/[0.06]">
