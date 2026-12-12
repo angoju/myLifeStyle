@@ -180,7 +180,6 @@
       .nav-add::before { content: ''; position: absolute; inset: 0; border-radius: 9999px; box-shadow: 0 0 0 0 rgba(99,102,241,.45); animation: nav-pulse 2.8s ease-out infinite; }
       .nav-add::after { content: ''; position: absolute; inset: 1px 6px auto; height: 45%; border-radius: 9999px 9999px 40% 40%; background: linear-gradient(rgba(255,255,255,.28), rgba(255,255,255,0)); pointer-events: none; }
       /* hide the hump's lower half so it blends into the bar */
-      .nav-hump { clip-path: inset(0 0 48% 0); box-shadow: 0 -6px 16px -8px rgba(15,23,42,.18); }
       @keyframes nav-pulse { 0% { box-shadow: 0 0 0 0 rgba(99,102,241,.45); } 70%, 100% { box-shadow: 0 0 0 12px rgba(99,102,241,0); } }
       @media (prefers-reduced-motion: reduce) { .nav-add::before { animation: none; display: none; } }
 
