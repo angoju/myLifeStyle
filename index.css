@@ -112,11 +112,10 @@ input[type="time"]::-webkit-date-and-time-value, input[type="date"]::-webkit-dat
 .celebrate-rays { position: absolute; left: 50%; top: 60px; width: 420px; height: 420px; margin: -210px 0 0 -210px; opacity: .5;
   background: repeating-conic-gradient(from 0deg, rgba(251,191,36,.35) 0deg 8deg, transparent 8deg 24deg); animation: spin 18s linear infinite;
   -webkit-mask: radial-gradient(circle, #000 0%, transparent 60%); mask: radial-gradient(circle, #000 0%, transparent 60%); }
-/* An all-done tile keeps a soft moving shine so finished categories feel rewarding. */
+/* All-done category tile: green tint only (the moving shine lives only on the quote card). */
 .tile-done { position: relative; overflow: hidden; }
-.tile-done::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(110deg, transparent 35%, rgba(255,255,255,.55) 50%, transparent 65%); transform: translateX(-120%); animation: sheen 5s ease-in-out 1s infinite; }
 @media (prefers-reduced-motion: reduce) {
-  .confetti-bit, .celebrate-rays, .trophy-bounce, .tile-done::after { animation: none !important; }
+  .confetti-bit, .celebrate-rays, .trophy-bounce { animation: none !important; }
   .confetti-bit { display: none; }
 }
 
