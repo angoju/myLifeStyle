@@ -134,7 +134,7 @@ export const HomeTodoCard: React.FC<CardProps> = ({ todos, onOpenPage, onToggle,
           <p className="text-sm font-bold text-slate-900 dark:text-white">To-do list</p>
           <p className={`text-[11px] font-semibold ${overdue ? 'text-rose-600 dark:text-rose-400' : 'text-slate-400'}`}>{summary}</p>
         </div>
-        <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-primary dark:text-primary-400">Open <ChevronRight size={15} /></span>
+        <span className="inline-flex items-center gap-0.5 rounded-full bg-gradient-to-r from-sky-500 via-indigo-500 to-fuchsia-500 py-1.5 pl-3 pr-2 text-xs font-bold text-white shadow-md shadow-indigo-500/30 transition active:scale-95">Open <ChevronRight size={15} strokeWidth={2.75} /></span>
       </button>
       {shown.length > 0 && (
         <ul className="px-1.5">
