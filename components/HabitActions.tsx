@@ -5,7 +5,7 @@ import { getHabits, saveHabits, updateCategory, getCategoryIdByName } from '../s
 
 const DAY_LABELS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 
-const Sheet: React.FC<{ title: string; subtitle?: string; onClose: () => void; children: React.ReactNode }> = ({ title, subtitle, onClose, children }) => (
+export const Sheet: React.FC<{ title: string; subtitle?: string; onClose: () => void; children: React.ReactNode }> = ({ title, subtitle, onClose, children }) => (
   <div className="fixed inset-0 z-[60] flex items-end justify-center bg-slate-900/40 backdrop-blur-sm animate-in fade-in sm:items-center" onClick={onClose}>
     <div role="dialog" aria-label={title} className="w-full max-w-md rounded-t-3xl bg-white p-5 pb-8 shadow-2xl animate-in slide-in-from-bottom-6 dark:bg-card sm:rounded-3xl sm:pb-5" onClick={e => e.stopPropagation()}>
       <div className="mb-4 flex items-start justify-between gap-3">

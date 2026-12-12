@@ -233,7 +233,7 @@ const sampleFor = (fixedCategory?: string) => {
   return [['Habit', 'Time', 'Days', 'Description'], ...rows];
 };
 
-const download = (blob: Blob, filename: string) => {
+export const download = (blob: Blob, filename: string) => {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url; a.download = filename;

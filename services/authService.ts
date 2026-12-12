@@ -25,6 +25,7 @@ const friendly = (msg?: string): string => {
   if (m.includes('email not confirmed')) return 'Please confirm your email first. Check your inbox for the link.';
   if (m.includes('user already registered') || m.includes('already been registered')) return 'An account with this email already exists. Try signing in.';
   if (m.includes('password should be at least') || m.includes('weak password')) return 'Please choose a stronger password (at least 8 characters, mixing letters and numbers).';
+  if (m.includes('should be different')) return 'New password must be different from your current one.';
   if (m.includes('rate limit') || m.includes('too many')) return 'Too many attempts. Please wait a minute and try again.';
   if (m.includes('unable to validate email') || m.includes('invalid email')) return 'Please enter a valid email address.';
   if (m.includes('failed to fetch') || m.includes('network')) return 'Could not reach the server. Check your internet connection.';
@@ -74,6 +75,19 @@ export const sendPasswordReset = async (email: string) => {
 
 export const updatePassword = async (password: string) => {
   const { error } = await need().auth.updateUser({ password });
+  if (error) throw new Error(friendly(error.message));
+};
+
+// Checks the current password before setting a new one.
+export const changePassword = async (email: string, current: string, next: string) => {
+  const { error: authErr } = await need().auth.signInWithPassword({ email, password: current });
+  if (authErr) throw new Error(authErr.message.toLowerCase().includes('invalid login') ? 'Current password is incorrect.' : friendly(authErr.message));
+  const { error } = await need().auth.updateUser({ password: next });
+  if (error) throw new Error(friendly(error.message));
+};
+
+export const updateDisplayName = async (name: string) => {
+  const { error } = await need().auth.updateUser({ data: { full_name: name.trim() } });
   if (error) throw new Error(friendly(error.message));
 };
 

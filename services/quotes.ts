@@ -61,6 +61,12 @@ export const dayPartOf = (d = new Date()): DayPart => {
   return 'night';
 };
 
+// Auto theme: light from 6:00 AM, dark from 6:30 PM.
+export const isNightNow = (d = new Date()) => {
+  const m = d.getHours() * 60 + d.getMinutes();
+  return m < 6 * 60 || m >= 18 * 60 + 30;
+};
+
 export const greetingFor = (part: DayPart) =>
   part === 'morning' ? 'Good morning' : part === 'afternoon' ? 'Good afternoon' : part === 'evening' ? 'Good evening' : 'Good night';
 
