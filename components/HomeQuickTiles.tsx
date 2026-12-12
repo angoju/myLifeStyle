@@ -26,8 +26,8 @@ const HomeQuickTiles: React.FC<Props> = ({ today, todos, open, onTap, reviewLabe
       badge: 'from-violet-50 to-purple-100 border-violet-200/70 shadow-violet-200/60 dark:from-violet-500/20 dark:to-purple-500/[0.08] dark:border-violet-400/20 dark:shadow-none',
       icon: 'text-violet-600 dark:text-violet-300', bar: 'bg-violet-500', glow: 'bg-violet-200/70 dark:bg-violet-500/20', ring: 'ring-indigo-300 dark:ring-indigo-400/60' },
     { id: 'water', Icon: Droplet, value: `${water}/${goals.water}`, label: water >= goals.water ? 'Goal reached' : 'Water', fill: Math.min(1, water / goals.water),
-      badge: 'from-emerald-50 to-teal-100 border-emerald-200/70 shadow-emerald-200/60 dark:from-emerald-500/20 dark:to-teal-500/[0.08] dark:border-emerald-400/20 dark:shadow-none',
-      icon: 'text-emerald-600 dark:text-emerald-300', bar: 'bg-emerald-500', glow: 'bg-emerald-200/70 dark:bg-emerald-500/20', ring: 'ring-emerald-300 dark:ring-emerald-400/60' },
+      badge: 'from-sky-50 to-blue-100 border-sky-200/70 shadow-sky-200/60 dark:from-sky-500/20 dark:to-blue-500/[0.08] dark:border-sky-400/20 dark:shadow-none',
+      icon: 'text-sky-600 dark:text-sky-300', bar: 'bg-sky-500', glow: 'bg-sky-200/70 dark:bg-sky-500/20', ring: 'ring-sky-300 dark:ring-sky-400/60' },
     { id: 'review', Icon: CalendarDays, value: 'Week', label: reviewLabel,
       badge: 'from-pink-50 to-rose-100 border-pink-200/70 shadow-pink-200/60 dark:from-pink-500/20 dark:to-rose-500/[0.08] dark:border-pink-400/20 dark:shadow-none',
       icon: 'text-pink-600 dark:text-pink-300', bar: 'bg-pink-500', glow: 'bg-pink-200/70 dark:bg-pink-500/20', ring: 'ring-pink-300 dark:ring-pink-400/60' },
@@ -38,7 +38,7 @@ const HomeQuickTiles: React.FC<Props> = ({ today, todos, open, onTap, reviewLabe
         {tiles.map(({ id, Icon, label, value, sub, alert, fill, badge, icon, bar, glow, ring }, i) => (
           <button key={id} onClick={() => onTap(id)} aria-pressed={open === id} aria-label={`${label}: ${value}`}
             style={{ animationDelay: `${i * 70}ms` }}
-            className={`tile-in tile-shine group relative flex flex-col items-center overflow-hidden rounded-2xl border bg-gradient-to-br px-1.5 pb-3.5 pt-4 text-slate-900 shadow-md dark:text-white ring-offset-2 ring-offset-white transition duration-200 hover:-translate-y-0.5 active:scale-95 dark:ring-offset-card ${badge} ${open === id ? `ring-2 ${ring}` : ''}`}>
+            className={`tile-in group relative flex flex-col items-center overflow-hidden rounded-2xl border bg-gradient-to-br px-1.5 pb-3.5 pt-4 text-slate-900 shadow-md dark:text-white ring-offset-2 ring-offset-white transition duration-200 hover:-translate-y-0.5 active:scale-95 dark:ring-offset-card ${badge} ${open === id ? `ring-2 ${ring}` : ''}`}>
             <span aria-hidden className={`pointer-events-none absolute -right-5 -top-5 h-16 w-16 rounded-full blur-xl ${glow}`} />
             <span aria-hidden className="pointer-events-none absolute -bottom-8 -left-6 h-20 w-20 rounded-full border-[10px] border-white/50 dark:border-white/[0.04]" />
             <span className="tile-float relative flex h-12 items-center justify-center" style={{ animationDelay: `${i * 0.6}s` }}>
