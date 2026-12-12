@@ -81,6 +81,16 @@ export interface AppSettings {
   avatar?: string; // small square JPEG as a data URL, synced with the account
   todoLists?: string[]; // the person's to-do lists, in their order
   digest?: DigestSettings;
+  trackerGoals?: { water?: number; steps?: number }; // glasses of water, steps per day
+  trackers?: { water?: boolean; steps?: boolean; mood?: boolean }; // shown on Today (all on by default)
+  weekPlans?: Record<string, WeekPlan>; // keyed by the Monday the week starts on (YYYY-MM-DD)
+}
+
+// The plan made in the weekly review for the coming week.
+export interface WeekPlan {
+  focus: string[]; // habit ids to focus on
+  note?: string;
+  createdAt: number;
 }
 
 // Daily summary notifications: a morning plan and an evening nudge for unfinished tasks.

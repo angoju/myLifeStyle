@@ -27,6 +27,11 @@ import { deleteTodoPhotos } from './services/photoService';
 import { SharedList, fetchShared, readSharedCache, upsertSharedTodo, deleteSharedTodo, createSharedList, joinSharedList, renameSharedList, leaveSharedList, deleteSharedList, watchShared } from './services/sharedService';
 import ShareListSheet from './components/ShareListSheet';
 import { HomeTodoCard } from './components/TodoRow';
+import TrackersCard from './components/TrackersCard';
+import { deleteAllMyPhotos } from './services/backupService';
+import { getTrackerValues, getTrackerGoals } from './services/storageService';
+import { AchievementInput, computeAchievements, weekStartOf } from './services/insightsService';
+const WeeklyReview = lazy(() => import('./components/WeeklyReview'));
 
 const generateId = () => Math.random().toString(36).substr(2, 9);
 
@@ -313,14 +318,17 @@ export default function App() {
     await signOut();
   };
 
+  // The Delete account sheet has already asked for confirmation.
   const handleDeleteAccount = async () => {
     if (!currentUser) return;
-    if (!confirm('Delete your account and all your habits and history? This cannot be undone.')) return;
     try {
       const uid = currentUser.id;
+      await deleteAllMyPhotos(uid);
       await stopSync({ flush: false });
       await deleteMyAccount();
+      await forgetPushOnSignOut(); // the server copy went with the account; this stops it on the phone
       clearUserCache(uid);
+      try { Object.keys(localStorage).filter(k => k.startsWith(`lc_${uid}_`)).forEach(k => localStorage.removeItem(k)); } catch { /* ignore */ }
       setCurrentUserId(null);
       resetState();
     } catch (e: any) {
@@ -640,6 +648,38 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [logs, habits, today, currentUser]);
 
+  // Water/steps/mood, achievements and the weekly review all read from this.
+  const [trackerVersion, setTrackerVersion] = useState(0);
+  const [showReview, setShowReview] = useState(false);
+  const achInput = React.useMemo<AchievementInput>(() => ({
+    habits, logs: allLogs, todos: allTodos, today,
+    water: currentUser ? getTrackerValues('water') : {}, steps: currentUser ? getTrackerValues('steps') : {}, mood: currentUser ? getTrackerValues('mood') : {},
+    goals: currentUser ? getTrackerGoals() : { water: 8, steps: 8000 },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [habits, allLogs, allTodos, today, trackerVersion, currentUser]);
+
+  // Unlocking a badge or a new level shows a celebration (once per device; the first look is silent).
+  useEffect(() => {
+    if (!currentUser || !habits.length && !allTodos.length) return;
+    const t = window.setTimeout(() => {
+      const { badges, level } = computeAchievements(achInput);
+      const key = `lc_${currentUser.id}_badges_seen`;
+      const earned = badges.filter(b => b.earned).map(b => b.id);
+      let seen: { ids: string[]; level: number } | null = null;
+      try { seen = JSON.parse(localStorage.getItem(key) || 'null'); } catch { /* ignore */ }
+      try { localStorage.setItem(key, JSON.stringify({ ids: earned, level: level.level })); } catch { /* private mode */ }
+      if (!seen) return;
+      const fresh = badges.filter(b => b.earned && !seen!.ids.includes(b.id));
+      if (fresh.length) {
+        const b = fresh[fresh.length - 1];
+        setCelebration(c => c ?? { type: 'badge', emoji: b.emoji, title: b.title, desc: fresh.length > 1 ? `${b.desc} · and ${fresh.length - 1} more badge${fresh.length > 2 ? 's' : ''}` : b.desc });
+      } else if (level.level > seen.level) {
+        setCelebration(c => c ?? { type: 'badge', emoji: '⭐', title: `Level ${level.level}: ${level.name}`, desc: `${level.xp.toLocaleString()} XP earned. Keep it up!`, level: level.level });
+      }
+    }, 900);
+    return () => window.clearTimeout(t);
+  }, [achInput, currentUser]);
+
   // Bottom bar: sliding active pill, hide on scroll down / show on scroll up, tap feedback.
   const navBarRef = useRef<HTMLDivElement>(null);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -850,6 +890,28 @@ export default function App() {
            <div className="space-y-4 h-full">
               <HomeTodoCard todos={allTodos} onOpenPage={openTodoPage} onToggle={toggleTodo} onOpen={t => setTodoEditing(t)} onDelete={swipeDeleteTodo}
                 onQuickAdd={text => quickAddTodo(text, { dueDate: todayStr() })} />
+              {(() => {
+                const wd = new Date().getDay();
+                const plan = getSettings().weekPlans?.[weekStartOf(today)];
+                const focusHabits = (plan?.focus || []).map(id => habits.find(h => h.id === id)).filter((h): h is Habit => !!h);
+                if (!(wd === 0 || wd === 6 || wd === 1) && !focusHabits.length) return null;
+                return (
+                  <button onClick={() => setShowReview(true)} className="surface flex w-full items-center gap-3 p-3.5 text-left transition active:scale-[0.99]">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500 to-fuchsia-500 text-lg text-white">🗓️</div>
+                    <div className="min-w-0 flex-1">
+                      {focusHabits.length ? (<>
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-violet-600 dark:text-violet-300">This week's focus</p>
+                        <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{focusHabits.map(h => h.title).join(' · ')}</p>
+                      </>) : (<>
+                        <p className="text-sm font-semibold text-slate-900 dark:text-white">{wd === 1 ? 'Last week in review' : 'Your week in review'}</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">See how it went and plan next week</p>
+                      </>)}
+                    </div>
+                    <span className="text-xs font-bold text-violet-600 dark:text-violet-300">Review</span>
+                  </button>
+                );
+              })()}
+              <TrackersCard today={today} onChange={() => setTrackerVersion(v => v + 1)} />
               {activeHabits.length > 0 ? (
                 <>
                     {nextHabit && (
@@ -992,12 +1054,12 @@ export default function App() {
               onShareList={shareOwnList} onNewShared={newSharedList} onJoin={() => joinByCode()} onInvite={id => setShareSheet(id)} onRenameShared={renameShared} onLeaveShared={leaveShared} />
           </Suspense>
         )}
-        {activeTab === 'dashboard' && <Suspense fallback={<TabLoading />}><Dashboard habits={habits} categories={categories} /></Suspense>}
+        {activeTab === 'dashboard' && <Suspense fallback={<TabLoading />}><Dashboard habits={habits} categories={categories} input={achInput} onOpenReview={() => setShowReview(true)} /></Suspense>}
         {activeTab === 'history' && <Suspense fallback={<TabLoading />}><HistoryScreen habits={habits} /></Suspense>}
         {activeTab === 'settings' && (
             <SettingsScreen
                 user={currentUser} habits={habits} themeMode={themeMode} darkMode={darkMode} onChangeTheme={changeTheme} onProfileChanged={updateProfile} onLogout={handleLogout}
-                onDeleteAccount={handleDeleteAccount} syncStatus={syncStatus}
+                onDeleteAccount={handleDeleteAccount} onDataRestored={() => { loadUserData(); setTrackerVersion(v => v + 1); }} syncStatus={syncStatus}
                 notificationsOn={notificationsOn} onToggleNotifications={toggleNotifications} onTestReminder={sendTestReminder} onDigestChanged={() => setDigestVersion(v => v + 1)}
                 onCategoriesChanged={refreshHabits}
                 onOpenEditor={(habit) => { setEditingHabit(habit || {}); setIsEditorOpen(true); }}
@@ -1085,6 +1147,8 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {showReview && <Suspense fallback={null}><WeeklyReview input={achInput} habits={habits} onClose={() => setShowReview(false)} onPlanSaved={() => setTrackerVersion(v => v + 1)} /></Suspense>}
 
       {celebration && <Celebration kind={celebration} onDone={endCelebration} />}
 

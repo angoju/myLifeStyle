@@ -3,7 +3,8 @@ import { Trophy, PartyPopper } from 'lucide-react';
 
 export type CelebrationKind =
   | { type: 'category'; name: string; count: number }
-  | { type: 'day'; count: number; streak?: number | null };
+  | { type: 'day'; count: number; streak?: number | null }
+  | { type: 'badge'; emoji: string; title: string; desc: string; level?: number };
 
 const COLORS = ['#f43f5e', '#f59e0b', '#10b981', '#3b82f6', '#8b5cf6', '#ec4899', '#facc15'];
 
@@ -31,7 +32,7 @@ const Confetti: React.FC<{ pieces: number; spread: number }> = ({ pieces, spread
 };
 
 const Celebration: React.FC<{ kind: CelebrationKind; onDone: () => void }> = ({ kind, onDone }) => {
-  const big = kind.type === 'day';
+  const big = kind.type !== 'category';
   useEffect(() => {
     navigator.vibrate?.(big ? [30, 40, 30] : 20);
     const t = window.setTimeout(onDone, big ? 4200 : 2600);
@@ -43,7 +44,18 @@ const Celebration: React.FC<{ kind: CelebrationKind; onDone: () => void }> = ({ 
       onClick={big ? onDone : undefined} role="status" aria-live="polite">
       <div className="relative">
         <Confetti pieces={big ? 70 : 34} spread={big ? 520 : 320} />
-        {big ? (
+        {kind.type === 'badge' ? (
+          <div className="celebrate-pop relative mx-6 w-[19rem] overflow-hidden rounded-3xl bg-white p-6 text-center shadow-2xl dark:bg-card">
+            <div className="celebrate-rays" />
+            <div className="relative mx-auto mb-3 flex h-20 w-20 items-center justify-center rounded-full bg-gradient-to-br from-violet-400 to-fuchsia-500 text-4xl shadow-lg shadow-fuchsia-500/30 trophy-bounce">
+              {kind.emoji}
+            </div>
+            <p className="relative text-[11px] font-bold uppercase tracking-widest text-fuchsia-500">{kind.level ? 'Level up!' : 'Badge unlocked'}</p>
+            <h3 className="relative mt-0.5 text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">{kind.title}</h3>
+            <p className="relative mt-1 text-sm text-slate-500 dark:text-slate-400">{kind.desc}</p>
+            <p className="relative mt-4 text-[11px] text-slate-400">Tap anywhere to continue</p>
+          </div>
+        ) : kind.type === 'day' ? (
           <div className="celebrate-pop relative mx-6 w-[19rem] overflow-hidden rounded-3xl bg-white p-6 text-center shadow-2xl dark:bg-card">
             <div className="celebrate-rays" />
             <div className="relative mx-auto mb-3 flex h-20 w-20 items-center justify-center rounded-full bg-gradient-to-br from-amber-300 to-orange-500 text-white shadow-lg shadow-orange-500/30 trophy-bounce">

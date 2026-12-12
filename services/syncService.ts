@@ -196,3 +196,9 @@ export const stopSync = async (opts: { flush: boolean }) => {
   setWriteListener(null);
   activeUid = null;
 };
+
+// After a backup is restored into the local cache: upload it now (or as soon as we're online).
+export const saveRestoredData = async (uid: string) => {
+  setDirty(uid, true);
+  if (supabase) await pushNow(uid);
+};
