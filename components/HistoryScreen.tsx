@@ -26,7 +26,8 @@ const entriesFor = (ds: string, habits: Habit[], logsByDate: Map<string, DailyLo
   const isToday = ds === todayStr;
   const now = nowHHMM();
   return habits
-    .filter(h => h.enabled !== false && (!h.frequency || h.frequency.length === 0 || h.frequency.includes(weekday)))
+    // Anything logged that day always counts; the repeat days only decide what was expected but not logged.
+    .filter(h => dayLogs.some(l => l.habitId === h.id) || (h.enabled !== false && (!h.frequency || h.frequency.length === 0 || h.frequency.includes(weekday))))
     .sort((a, b) => a.time.localeCompare(b.time))
     .map(habit => {
       const logs = dayLogs.filter(l => l.habitId === habit.id);
@@ -61,9 +62,10 @@ const buildRows = (from: string, to: string, habits: Habit[], logsByDate: Map<st
 const ExportSheet: React.FC<{ month: Date; firstDate: string; todayStr: string; habits: Habit[]; logsByDate: Map<string, DailyLog[]>; onClose: () => void }> = ({ month, firstDate, todayStr, habits, logsByDate, onClose }) => {
   const [range, setRange] = useState<Range>('month');
   const [busy, setBusy] = useState<'csv' | 'xlsx' | null>(null);
+  const [error, setError] = useState('');
   const monthLabel = month.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   const span = (): [string, string] => {
-    let from = range === 'month' ? toLocalDateString(month) : range === '30' ? toLocalDateString(new Date(Date.now() - 29 * 864e5)) : firstDate;
+    let from = range === 'month' ? toLocalDateString(month) : range === '30' ? (() => { const t = parseDate(todayStr); return toLocalDateString(new Date(t.getFullYear(), t.getMonth(), t.getDate() - 29, 12)); })() : firstDate;
     let to = range === 'month' ? toLocalDateString(new Date(month.getFullYear(), month.getMonth() + 1, 0)) : todayStr;
     if (from < firstDate) from = firstDate;
     if (to > todayStr) to = todayStr;
@@ -75,10 +77,10 @@ const ExportSheet: React.FC<{ month: Date; firstDate: string; todayStr: string; 
   const name = `habit-history-${from}-to-${to}`;
 
   const save = async (kind: 'csv' | 'xlsx') => {
-    setBusy(kind);
+    setBusy(kind); setError('');
     try {
       if (kind === 'csv') {
-        const csv = rows.map(r => r.map(v => { const t = String(v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; }).join(',')).join('\r\n');
+        const csv = rows.map(r => r.map(v => { const t = String(v); return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; }).join(',')).join('\r\n');
         download(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }), `${name}.csv`);
       } else {
         const XLSX = await import('xlsx');
@@ -90,6 +92,8 @@ const ExportSheet: React.FC<{ month: Date; firstDate: string; todayStr: string; 
         const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
         download(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${name}.xlsx`);
       }
+    } catch {
+      setError("Couldn't create the file. Check your connection and try again.");
     } finally { setBusy(null); }
   };
 
@@ -113,6 +117,7 @@ const ExportSheet: React.FC<{ month: Date; firstDate: string; todayStr: string; 
           {busy === 'csv' ? <Loader2 size={17} className="animate-spin" /> : <FileText size={17} />} CSV
         </button>
       </div>
+      {error && <p role="alert" className="mt-2 text-xs font-semibold text-red-600 dark:text-red-400">{error}</p>}
     </Sheet>
   );
 };
