@@ -27,14 +27,14 @@ const Ring: React.FC<{ pct: number; color: string; children: React.ReactNode }> 
   );
 };
 
-interface Props { today: string; onChange?: () => void }
+interface Props { today: string; onChange?: () => void; showAll?: boolean; onClose?: () => void }
 
-const TrackersCard: React.FC<Props> = ({ today, onChange }) => {
+const TrackersCard: React.FC<Props> = ({ today, onChange, showAll, onClose }) => {
   const [, bump] = useState(0);
   const [editing, setEditing] = useState(false);
   const [stepsInput, setStepsInput] = useState<string | null>(null);
   const goals = getTrackerGoals();
-  const shown = { water: true, steps: true, mood: true, ...(getSettings().trackers || {}) };
+  const shown = showAll ? { water: true, steps: true, mood: true } : { water: true, steps: true, mood: true, ...(getSettings().trackers || {}) };
   const water = getTrackerValues('water')[today] || 0;
   const steps = getTrackerValues('steps')[today] || 0;
   const mood = getTrackerValues('mood')[today] || 0;
@@ -66,9 +66,12 @@ const TrackersCard: React.FC<Props> = ({ today, onChange }) => {
     <section className="surface p-3.5">
       <div className="mb-2.5 flex items-center justify-between">
         <h2 className="section-title">Water · steps · mood</h2>
-        <button onClick={() => setEditing(e => !e)} aria-label={editing ? 'Close tracker settings' : 'Tracker settings'} className="icon-btn !h-7 !w-7">
-          {editing ? <X size={15} /> : <Settings2 size={15} />}
-        </button>
+        <div className="flex items-center gap-1">
+          <button onClick={() => setEditing(e => !e)} aria-label={editing ? 'Close tracker settings' : 'Tracker settings'} className="icon-btn !h-7 !w-7">
+            {editing ? <X size={15} /> : <Settings2 size={15} />}
+          </button>
+          {onClose && !editing && <button onClick={onClose} aria-label="Close trackers" className="icon-btn !h-7 !w-7"><X size={15} /></button>}
+        </div>
       </div>
 
       {editing && (
@@ -85,6 +88,7 @@ const TrackersCard: React.FC<Props> = ({ today, onChange }) => {
               onBlur={e => { const v = parseInt(e.target.value, 10); if (v > 0) saveGoal({ steps: v }); }}
               className="w-24 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-right font-semibold dark:border-white/10 dark:bg-white/[0.04] dark:text-white" />
           </label>
+          {!showAll && (
           <div className="flex flex-wrap gap-2 pt-1">
             {(['water', 'steps', 'mood'] as const).map(k => (
               <button key={k} onClick={() => toggleShown(k)} aria-pressed={shown[k]}
@@ -93,6 +97,7 @@ const TrackersCard: React.FC<Props> = ({ today, onChange }) => {
               </button>
             ))}
           </div>
+          )}
         </div>
       )}
 
