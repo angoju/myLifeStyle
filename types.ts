@@ -118,6 +118,7 @@ export interface Todo {
   history?: string[]; // dates a repeating task was ticked off (most recent 366)
   order?: number;     // manual position after drag-to-reorder
   photos?: string[];  // storage paths of attached photos
+  shared?: string;    // id of the shared list this task belongs to
   focus?: { date: string; minutes: number }[]; // focus-timer sessions
   createdAt: number;
   updatedAt: number;  // newest copy wins when two devices sync
