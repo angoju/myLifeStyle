@@ -107,6 +107,9 @@ export interface Todo {
   done: boolean;
   doneAt?: number;
   history?: string[]; // dates a repeating task was ticked off (most recent 366)
+  order?: number;     // manual position after drag-to-reorder
+  photos?: string[];  // storage paths of attached photos
+  focus?: { date: string; minutes: number }[]; // focus-timer sessions
   createdAt: number;
   updatedAt: number;  // newest copy wins when two devices sync
   deleted?: boolean;  // kept briefly so a delete syncs to other devices

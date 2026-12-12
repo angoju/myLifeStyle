@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useEffect, useRef } from 'react';
-import { ArrowLeft, Search, X, Plus, Star, Mic, ChevronLeft, ChevronRight, ChevronDown, Pencil, Trash2, CalendarDays, ListTodo, TrendingUp, Sparkles, Repeat, Flag, Clock, CheckCircle2, Flame, AlertCircle } from 'lucide-react';
+import { ArrowLeft, Search, X, Plus, LayoutTemplate, Timer, Star, Mic, ChevronLeft, ChevronRight, ChevronDown, Pencil, Trash2, CalendarDays, ListTodo, TrendingUp, Sparkles, Repeat, Flag, Clock, CheckCircle2, Flame, AlertCircle } from 'lucide-react';
 import { Todo } from '../types';
 import { TodoRow } from './TodoRow';
 import { todayStr, addDays, parseDate, compareTodos, friendlyDate, friendlyTime, isOverdue, occurrencesBetween, completionDates, parseQuickAdd, REPEAT_LABEL, PRIORITY_STYLE } from '../services/todoService';
@@ -21,12 +21,15 @@ interface Props {
   onNewList: () => string | null;
   onRenameList: (from: string) => void;
   onDeleteList: (name: string) => void;
+  onDelete: (t: Todo) => void;
+  onReorder: (ids: string[]) => void;
+  onTemplate: (tpl: { name: string; items: string[] }) => void;
 }
 
 // Voice input where the browser has it (Chrome on Android, Safari).
 const SpeechRecognitionCtor: any = typeof window !== 'undefined' ? ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition) : null;
 
-const Section: React.FC<{ title: string; count: number; tone?: string; children: React.ReactNode; collapsible?: boolean; defaultOpen?: boolean; action?: React.ReactNode }> = ({ title, count, tone, children, collapsible, defaultOpen = true, action }) => {
+const Section: React.FC<{ title: string; count: number; tone?: string; children: React.ReactNode; collapsible?: boolean; defaultOpen?: boolean; action?: React.ReactNode; bare?: boolean }> = ({ title, count, tone, children, collapsible, defaultOpen = true, action, bare }) => {
   const [open, setOpen] = useState(defaultOpen);
   return (
     <section className="surface row-in overflow-hidden">
@@ -38,12 +41,62 @@ const Section: React.FC<{ title: string; count: number; tone?: string; children:
         </button>
         {action}
       </div>
-      {open && <ul className="p-1.5 pt-0">{children}</ul>}
+      {open && (bare ? children : <ul className="p-1.5 pt-0">{children}</ul>)}
     </section>
   );
 };
 
-const TodoScreen: React.FC<Props> = ({ todos, lists, addSignal, onBack, onToggle, onSave, onEdit, onQuickAdd, onClearCompleted, onNewList, onRenameList, onDeleteList }) => {
+// Rows you can drag by their grip to set your own order. The new order is saved as `order`.
+const SortableRows: React.FC<{ items: Todo[]; render: (t: Todo, drag: { onDragStart: (e: React.PointerEvent) => void; dragging: boolean }) => React.ReactNode; onReorder: (ids: string[]) => void }> = ({ items, render, onReorder }) => {
+  const [live, setLive] = useState<string[] | null>(null);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const order = live || items.map(t => t.id);
+  const byId = new Map(items.map(t => [t.id, t]));
+  const start = (id: string) => (e: React.PointerEvent) => {
+    e.preventDefault(); e.stopPropagation();
+    const ul = listRef.current; if (!ul) return;
+    const ids = items.map(t => t.id);
+    const mids = Array.from(ul.children).map(el => { const r = (el as HTMLElement).getBoundingClientRect(); return r.top + r.height / 2; });
+    let cur = ids.slice();
+    setDragId(id); setLive(cur);
+    try { navigator.vibrate?.(8); } catch { /* not supported */ }
+    const onMove = (ev: PointerEvent) => {
+      ev.preventDefault();
+      let to = mids.filter(m => m < ev.clientY).length;
+      const from = cur.indexOf(id);
+      to = Math.max(0, Math.min(cur.length - 1, to > from ? to - 1 : to));
+      if (to !== from) { cur = cur.filter(x => x !== id); cur.splice(to, 0, id); setLive(cur.slice()); }
+      // keep the page scrolling while dragging near the edges
+      if (ev.clientY < 80) window.scrollBy(0, -12); else if (ev.clientY > window.innerHeight - 120) window.scrollBy(0, 12);
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); window.removeEventListener('pointercancel', onUp);
+      setDragId(null); setLive(null);
+      if (cur.join() !== ids.join()) onReorder(cur);
+    };
+    window.addEventListener('pointermove', onMove, { passive: false }); window.addEventListener('pointerup', onUp); window.addEventListener('pointercancel', onUp);
+  };
+  return (
+    <ul ref={listRef} className={`p-1.5 pt-0 ${dragId ? 'select-none' : ''}`}>
+      {order.map(id => byId.get(id)).filter(Boolean).map(t => <React.Fragment key={t!.id}>{render(t!, { onDragStart: start(t!.id), dragging: dragId === t!.id })}</React.Fragment>)}
+    </ul>
+  );
+};
+
+// Ready-made lists to start from.
+export const TEMPLATES: { name: string; emoji: string; items: string[] }[] = [
+  { name: 'Morning routine', emoji: '🌅', items: ['Drink a glass of water', 'Make the bed', '10 min stretching', 'Plan the top 3 tasks', 'Healthy breakfast'] },
+  { name: 'Travel packing', emoji: '🧳', items: ['ID / passport and tickets', 'Phone charger and power bank', 'Medicines', 'Clothes for each day', 'Toothbrush and toiletries', 'Snacks and water bottle', 'Lock doors, switch off gas'] },
+  { name: 'Grocery run', emoji: '🛒', items: ['Rice and dal', 'Vegetables', 'Fruits', 'Milk and curd', 'Oil and spices', 'Bread and eggs'] },
+  { name: 'Weekly cleaning', emoji: '🧹', items: ['Change bed sheets', 'Clean the kitchen', 'Clean bathrooms', 'Mop the floors', 'Laundry', 'Take out recycling'] },
+  { name: 'Workday start', emoji: '💼', items: ['Check calendar', 'Reply to urgent mail', 'Pick one deep-work task', 'Stand-up notes', 'Plan breaks'] },
+  { name: 'Birthday party', emoji: '🎂', items: ['Guest list and invites', 'Order the cake', 'Decorations', 'Return gifts', 'Food and drinks', 'Camera charged'] },
+  { name: 'Month-end money', emoji: '💰', items: ['Pay rent', 'Pay electricity and water bills', 'Mobile and internet recharge', 'Credit card bill', 'Move savings / SIP', 'Note expenses'] },
+];
+
+const TodoScreen: React.FC<Props> = ({ todos, lists, addSignal, onBack, onToggle, onSave, onEdit, onQuickAdd, onClearCompleted, onNewList, onRenameList, onDeleteList, onDelete, onReorder, onTemplate }) => {
+  const [showTemplates, setShowTemplates] = useState(false);
   const [view, setView] = useState<View>('tasks');
   const [filter, setFilter] = useState<Filter>({ kind: 'all' });
   const [query, setQuery] = useState('');
@@ -89,6 +142,8 @@ const TodoScreen: React.FC<Props> = ({ todos, lists, addSignal, onBack, onToggle
     { key: 'later', title: 'Later', items: open.filter(t => t.dueDate && t.dueDate > weekEnd) },
     { key: 'nodate', title: 'No date', items: open.filter(t => !t.dueDate) },
   ];
+  // Tasks you dragged keep your order; the rest follow by date, time and priority.
+  groups.forEach(g => { g.items = g.items.map((t, i) => ({ t, k: t.order ?? 1e6 + i })).sort((x, y) => x.k - y.k).map(x => x.t); });
   const completed = visible.filter(t => t.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
 
   const preview = draft.trim() ? parseQuickAdd(draft, lists) : null;
@@ -220,6 +275,7 @@ const TodoScreen: React.FC<Props> = ({ todos, lists, addSignal, onBack, onToggle
               <button key={l} onClick={() => setFilter({ kind: 'list', name: l })} className={chipCls(activeList === l)}>{l} {listCount(l) > 0 && <span className="opacity-60">{listCount(l)}</span>}</button>
             ))}
             <button onClick={() => { const n = onNewList(); if (n) setFilter({ kind: 'list', name: n }); }} aria-label="New list" className={chipCls(false)}><Plus size={14} /> List</button>
+            <button onClick={() => setShowTemplates(true)} className={chipCls(false)}><LayoutTemplate size={13} /> Templates</button>
           </div>
           {activeList && (
             <div className="-mt-1 flex items-center gap-2 px-1 text-xs">
@@ -265,23 +321,54 @@ const TodoScreen: React.FC<Props> = ({ todos, lists, addSignal, onBack, onToggle
               <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary-50 text-primary dark:bg-primary/15 dark:text-primary-400"><ListTodo size={26} /></div>
               <h2 className="text-base font-bold text-slate-900 dark:text-white">{query ? 'Nothing matches' : 'No tasks here yet'}</h2>
               <p className="mt-1 max-w-xs text-sm text-slate-500 dark:text-slate-400">{query ? 'Try another word.' : 'Type above, or tap + below. Try “Call amma tomorrow 6pm” or “Gym every weekday 7am”.'}</p>
+              {!query && <button onClick={() => setShowTemplates(true)} className="btn-ghost mt-4 !py-2 text-xs"><LayoutTemplate size={14} /> Start from a template</button>}
             </div>
           ) : (
             <div className="space-y-3">
               {groups.filter(g => g.items.length).map(g => (
-                <Section key={g.key} title={g.title} count={g.items.length} tone={g.tone}>
-                  {g.items.map(t => <TodoRow key={t.id} todo={t} onToggle={onToggle} onOpen={onEdit} onStar={toggleStar} showList={filter.kind !== 'list'} showDate={!['today', 'tomorrow'].includes(g.key)} />)}
+                <Section key={g.key} title={g.title} count={g.items.length} tone={g.tone} bare>
+                  <SortableRows items={g.items} onReorder={onReorder} render={(t, drag) => (
+                    <TodoRow todo={t} onToggle={onToggle} onOpen={onEdit} onStar={toggleStar} onDelete={onDelete} onDragStart={drag.onDragStart} dragging={drag.dragging}
+                      showList={filter.kind !== 'list'} showDate={!['today', 'tomorrow'].includes(g.key)} />
+                  )} />
                 </Section>
               ))}
               {completed.length > 0 && (
                 <Section title="Completed" count={completed.length} collapsible defaultOpen={false}
                   action={<button onClick={() => { if (confirm(`Clear ${completed.length} completed task${completed.length > 1 ? 's' : ''}?`)) onClearCompleted(completed.map(t => t.id)); }} className="text-xs font-semibold text-slate-400 hover:text-red-500">Clear</button>}>
-                  {completed.map(t => <TodoRow key={t.id} todo={t} onToggle={onToggle} onOpen={onEdit} showList={filter.kind !== 'list'} />)}
+                  {completed.map(t => <TodoRow key={t.id} todo={t} onToggle={onToggle} onOpen={onEdit} onDelete={onDelete} showList={filter.kind !== 'list'} />)}
                 </Section>
               )}
             </div>
           )}
         </>
+      )}
+
+      {view === 'tasks' && open.length > 0 && <p className="px-1 text-center text-[11px] text-slate-400">Swipe right to finish · swipe left to delete · drag ⋮⋮ to reorder</p>}
+
+      {showTemplates && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 backdrop-blur-sm animate-in fade-in sm:items-center sm:p-4" onClick={() => setShowTemplates(false)}>
+          <div onClick={e => e.stopPropagation()} className="flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl animate-in slide-in-from-bottom-10 dark:bg-card sm:rounded-3xl">
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-white/[0.06]">
+              <div><h2 className="text-lg font-bold text-slate-900 dark:text-white">Templates</h2><p className="text-xs text-slate-500 dark:text-slate-400">Adds a ready-made list you can edit</p></div>
+              <button onClick={() => setShowTemplates(false)} aria-label="Close" className="icon-btn"><X size={20} /></button>
+            </div>
+            <ul className="flex-1 space-y-2 overflow-y-auto p-4">
+              {TEMPLATES.map(tpl => (
+                <li key={tpl.name}>
+                  <button onClick={() => { onTemplate(tpl); setShowTemplates(false); }} className="flex w-full items-center gap-3 rounded-2xl border border-slate-200 p-3 text-left transition hover:border-primary-200 hover:bg-primary-50/50 active:scale-[0.99] dark:border-white/10 dark:hover:bg-primary/10">
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-xl dark:bg-white/[0.06]">{tpl.emoji}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-bold text-slate-900 dark:text-white">{tpl.name}</span>
+                      <span className="block truncate text-xs text-slate-500 dark:text-slate-400">{tpl.items.length} tasks · {tpl.items.slice(0, 3).join(', ')}…</span>
+                    </span>
+                    <Plus size={18} className="text-primary dark:text-primary-400" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
       )}
 
       {view === 'calendar' && (
@@ -421,11 +508,17 @@ const ProgressView: React.FC<{ todos: Todo[]; lists: string[] }> = ({ todos, lis
     return { name: l, total: items.length, done: items.filter(t => t.done).length, open: items.filter(t => !t.done).length };
   }).filter(x => x.total > 0);
 
+  const focusOn = (d: string) => todos.reduce((m, t) => m + (t.focus || []).filter(f => f.date === d).reduce((a, f) => a + f.minutes, 0), 0);
+  const focusWeek = last7.reduce((m, d) => m + focusOn(d), 0);
+  const fmtMin = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`);
+  const topFocus = todos.map(t => ({ t, m: (t.focus || []).filter(f => last7.includes(f.date)).reduce((a, f) => a + f.minutes, 0) })).filter(x => x.m > 0).sort((a, b) => b.m - a.m).slice(0, 3);
   const tiles = [
     { label: 'Done this week', value: week, icon: CheckCircle2, tone: 'text-emerald-500' },
     { label: 'Day streak', value: streak, icon: Flame, tone: 'text-amber-500' },
     { label: 'Open', value: open.length, icon: ListTodo, tone: 'text-primary dark:text-primary-400' },
     { label: 'Overdue', value: overdue, icon: AlertCircle, tone: 'text-rose-500' },
+    { label: 'Focus this week', value: fmtMin(focusWeek), icon: Timer, tone: 'text-violet-500' },
+    { label: 'Focus today', value: fmtMin(focusOn(today)), icon: Timer, tone: 'text-indigo-400' },
   ];
 
   return (
@@ -455,6 +548,21 @@ const ProgressView: React.FC<{ todos: Todo[]; lists: string[] }> = ({ todos, lis
           })}
         </div>
       </section>
+
+      {topFocus.length > 0 && (
+        <section className="surface p-4">
+          <h3 className="section-title">Most focused this week</h3>
+          <ul className="mt-3 space-y-2">
+            {topFocus.map(({ t, m }) => (
+              <li key={t.id} className="flex items-center gap-3 text-sm">
+                <Timer size={15} className="shrink-0 text-violet-500" />
+                <span className="min-w-0 flex-1 truncate font-medium text-slate-800 dark:text-slate-100">{t.title}</span>
+                <span className="font-bold tabular-nums text-slate-500 dark:text-slate-400">{fmtMin(m)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="surface p-4">
         <div className="flex items-baseline justify-between">

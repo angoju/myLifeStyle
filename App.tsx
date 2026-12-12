@@ -21,6 +21,8 @@ import AuthScreen from './components/AuthScreen';
 import SettingsScreen from './components/SettingsScreen';
 import HabitEditor from './components/HabitEditor';
 import TodoEditor from './components/TodoEditor';
+import FocusTimer from './components/FocusTimer';
+import TodayTimeline from './components/TodayTimeline';
 import { HomeTodoCard } from './components/TodoRow';
 
 const generateId = () => Math.random().toString(36).substr(2, 9);
@@ -85,6 +87,9 @@ export default function App() {
   const [todoEditing, setTodoEditing] = useState<Partial<Todo> | null>(null);
   const [todoAddSignal, setTodoAddSignal] = useState(0);
   const [todoToast, setTodoToast] = useState<{ text: string; undo?: Todo } | null>(null);
+  const [focusTodo, setFocusTodo] = useState<Todo | null>(null);
+  const convertingTodo = useRef<string | null>(null);
+  const [homeView, setHomeView] = useState<'routine' | 'timeline'>(() => (localStorage.getItem('lc_home_view') === 'timeline' ? 'timeline' : 'routine'));
   
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [editingHabit, setEditingHabit] = useState<Partial<Habit>>({});
@@ -328,6 +333,8 @@ export default function App() {
     }
     setIsEditorOpen(false);
     setEditingHabit({});
+    // A to-do turned into a habit leaves the to-do list.
+    if (convertingTodo.current) { deleteTodo(convertingTodo.current); convertingTodo.current = null; refreshTodos(); }
 
     // Feedback to user about when the habit will appear
     const todayIndex = new Date().getDay();
@@ -395,6 +402,40 @@ export default function App() {
       repeat: p.repeat || 'none', priority: p.priority || 'none', starred: p.starred || !!defaults.starred,
       subtasks: [], done: false, createdAt: now, updatedAt: now,
     });
+  };
+  // Swipe-to-delete: no question asked, Undo brings it back.
+  const swipeDeleteTodo = (t: Todo) => { deleteTodo(t.id); refreshTodos(); showTodoToast(`Deleted: ${t.title}`, t); };
+  const reorderTodos = (ids: string[]) => {
+    const now = Date.now();
+    saveTodos(getAllTodos().map(t => (ids.includes(t.id) ? { ...t, order: ids.indexOf(t.id), updatedAt: now } : t)));
+    refreshTodos();
+  };
+  const addTemplate = (tpl: { name: string; items: string[] }) => {
+    let name = tpl.name, n = 2;
+    while (todoLists.includes(name)) name = `${tpl.name} ${n++}`;
+    saveTodoLists([...todoLists, name]);
+    const now = Date.now();
+    saveTodos([...getAllTodos(), ...tpl.items.map((title, i) => ({ id: generateId(), title, list: name, done: false, priority: 'none' as const, repeat: 'none' as const, subtasks: [], order: i, createdAt: now + i, updatedAt: now }))]);
+    refreshTodos();
+    showTodoToast(`Added "${name}" with ${tpl.items.length} tasks`);
+  };
+  const logFocus = (id: string, minutes: number) => {
+    const t = getAllTodos().find(x => x.id === id); if (!t) return;
+    const today = todayStr();
+    const focus = [...(t.focus || [])];
+    const i = focus.findIndex(f => f.date === today);
+    if (i >= 0) focus[i] = { ...focus[i], minutes: focus[i].minutes + minutes }; else focus.push({ date: today, minutes });
+    saveTodo({ ...t, focus: focus.slice(-120) });
+  };
+  const makeHabitFromTodo = (t: Todo) => {
+    saveTodo(t);
+    const freq = t.repeat === 'weekdays' ? [1, 2, 3, 4, 5]
+      : t.repeat === 'weekly' && t.dueDate ? [new Date(`${t.dueDate}T00:00`).getDay()]
+      : [0, 1, 2, 3, 4, 5, 6];
+    convertingTodo.current = t.id;
+    setTodoEditing(null);
+    setEditingHabit({ title: t.title, time: t.time || '', description: t.notes || '', frequency: freq });
+    setIsEditorOpen(true);
   };
   const removeTodo = (id: string) => {
     const t = todos.find(x => x.id === id);
@@ -577,6 +618,7 @@ export default function App() {
   const todayCategories = [...new Set<string>(activeHabits.map(h => h.category))]
     .sort((a, b) => (catOrder.indexOf(a) + 1 || 999) - (catOrder.indexOf(b) + 1 || 999));
   const currentCategory = openCategory && todayCategories.includes(openCategory) ? openCategory : null;
+  const showTimeline = homeView === 'timeline' && !currentCategory;
   const showCategoryTiles = !currentCategory && todayCategories.length > 1;
   const listHabits = currentCategory ? activeHabits.filter(h => h.category === currentCategory) : activeHabits;
   const categorySummaries: CategorySummary[] = todayCategories.map(name => {
@@ -688,7 +730,7 @@ export default function App() {
       <main className="flex-1 px-4 sm:px-6 py-6 overflow-y-auto w-full max-w-2xl mx-auto pb-32">
         {activeTab === 'home' && (
            <div className="space-y-4 h-full">
-              <HomeTodoCard todos={todos} onOpenPage={openTodoPage} onToggle={toggleTodo} onOpen={t => setTodoEditing(t)}
+              <HomeTodoCard todos={todos} onOpenPage={openTodoPage} onToggle={toggleTodo} onOpen={t => setTodoEditing(t)} onDelete={swipeDeleteTodo}
                 onQuickAdd={text => quickAddTodo(text, { dueDate: todayStr() })} />
               {activeHabits.length > 0 ? (
                 <>
@@ -712,8 +754,18 @@ export default function App() {
                       </div>
                     ) : (
                       <div className="flex justify-between items-center gap-2 px-1 pt-2">
-                        <h2 className="section-title flex-1">{selectingCats ? `${selectedCats.size} selected` : "Today's routine"}</h2>
-                        {showCategoryTiles && (
+                        <h2 className="section-title flex-1">{selectingCats ? `${selectedCats.size} selected` : showTimeline ? "Today's plan" : "Today's routine"}</h2>
+                        {!selectingCats && (
+                          <div className="flex rounded-full bg-slate-100 p-0.5 text-[11px] font-bold dark:bg-white/[0.06]" role="tablist" aria-label="Today view">
+                            {(['routine', 'timeline'] as const).map(v => (
+                              <button key={v} role="tab" aria-selected={homeView === v} onClick={() => { setHomeView(v); localStorage.setItem('lc_home_view', v); }}
+                                className={`rounded-full px-2.5 py-1 transition ${homeView === v ? 'bg-white text-slate-900 shadow-sm dark:bg-card dark:text-white' : 'text-slate-500 dark:text-slate-400'}`}>
+                                {v === 'routine' ? 'Routine' : 'Timeline'}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        {showCategoryTiles && !showTimeline && (
                           <button onClick={() => selectingCats ? endSelect() : setSelectingCats(true)} className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-200 dark:bg-white/[0.06] dark:text-slate-200 transition active:scale-95">
                             {selectingCats ? 'Cancel' : <><ListChecks size={14} strokeWidth={2.5} /> Select</>}
                           </button>
@@ -721,6 +773,12 @@ export default function App() {
 
                       </div>
                     )}
+                    {showTimeline ? (
+                      <TodayTimeline habits={activeHabits} statusOf={statusOfHabit} kindOf={h => getCategoryKind(h.category, categories)} isMedicine={isMedicineHabit}
+                        todos={todos} onTodoToggle={toggleTodo} onTodoOpen={t => setTodoEditing(t)}
+                        onHabitDone={(h, done) => handleHabitAction(h.id, done ? HabitStatus.COMPLETED : HabitStatus.PENDING)}
+                        onHabitOpen={h => { setHomeView('routine'); localStorage.setItem('lc_home_view', 'routine'); setOpenCategory(h.category); }} />
+                    ) : (<>
                     {showCategoryTiles && <CategoryTiles items={categorySummaries} onOpen={name => { setOpenCategory(name); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
                       selecting={selectingCats} selected={selectedCats} onToggle={toggleCat}
                       onLongPress={name => { setSelectingCats(true); setSelectedCats(new Set([name])); }} />}
@@ -794,6 +852,7 @@ export default function App() {
                     </div>
                     </>
                     )}
+                    </>)}
                 </>
               ) : (
                  <div className="surface flex flex-col items-center justify-center text-center px-6 py-14 mt-2 animate-in fade-in zoom-in duration-300">
@@ -810,7 +869,8 @@ export default function App() {
             <TodoScreen todos={todos} lists={todoLists} addSignal={todoAddSignal} onBack={leaveTodoPage} onToggle={toggleTodo} onSave={saveTodo}
               onEdit={t => setTodoEditing(t)} onQuickAdd={quickAddTodo}
               onClearCompleted={ids => { const now = Date.now(); saveTodos(getAllTodos().map(t => (ids.includes(t.id) ? { ...t, deleted: true, updatedAt: now } : t))); refreshTodos(); }}
-              onNewList={newTodoList} onRenameList={renameTodoList} onDeleteList={deleteTodoList} />
+              onNewList={newTodoList} onRenameList={renameTodoList} onDeleteList={deleteTodoList}
+              onDelete={swipeDeleteTodo} onReorder={reorderTodos} onTemplate={addTemplate} />
           </Suspense>
         )}
         {activeTab === 'dashboard' && <Suspense fallback={<TabLoading />}><Dashboard habits={habits} categories={categories} /></Suspense>}
@@ -863,11 +923,33 @@ export default function App() {
         </div>
       </nav>
 
-      {isEditorOpen && <HabitEditor key={editorKey} initialHabit={editingHabit} onSave={saveHabit} onDelete={deleteHabit} onClose={() => setIsEditorOpen(false)} onCategoriesChanged={refreshHabits} />}
+      {isEditorOpen && <HabitEditor key={editorKey} initialHabit={editingHabit} onSave={saveHabit} onDelete={deleteHabit} onClose={() => { setIsEditorOpen(false); convertingTodo.current = null; }} onCategoriesChanged={refreshHabits} />}
 
       {todoEditing && (
         <TodoEditor key={todoEditing.id || 'new'} initial={todoEditing} lists={todoLists} onClose={() => setTodoEditing(null)}
-          onSave={t => { saveTodo(t); setTodoEditing(null); }} onDelete={removeTodo} onNewList={newTodoList} />
+          onSave={t => { saveTodo(t); setTodoEditing(null); }} onDelete={removeTodo} onNewList={newTodoList}
+          onFocus={t => { saveTodo(t); setTodoEditing(null); setFocusTodo(t); }} onMakeHabit={makeHabitFromTodo} />
+      )}
+
+      {!focusTodo && (() => {
+        // A focus timer that was hidden while running: a pill to get back to it.
+        let f: { todoId: string; endsAt: number | null } | null = null;
+        try { f = JSON.parse(localStorage.getItem('lc_focus_timer') || 'null'); } catch { /* ignore */ }
+        const t = f?.endsAt ? todos.find(x => x.id === f!.todoId) : undefined;
+        if (!t) return null;
+        const over = f!.endsAt! <= Date.now();
+        return (
+          <button onClick={() => setFocusTodo(t)} className="fixed bottom-28 right-4 z-40 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 px-4 py-2.5 text-xs font-bold text-white shadow-xl shadow-indigo-500/30 active:scale-95">
+            <span className={`h-2 w-2 rounded-full ${over ? 'bg-emerald-300' : 'animate-pulse bg-white'}`} />
+            {over ? 'Focus done · tap' : `Focus · ${new Date(f!.endsAt!).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}
+          </button>
+        );
+      })()}
+
+      {focusTodo && (
+        <FocusTimer todo={todos.find(t => t.id === focusTodo.id) || focusTodo} onClose={() => setFocusTodo(null)}
+          onLog={m => logFocus(focusTodo.id, m)}
+          onDone={() => { const t = getTodos().find(x => x.id === focusTodo.id); if (t && !t.done) toggleTodo(t); setFocusTodo(null); }} />
       )}
 
       {todoToast && (
