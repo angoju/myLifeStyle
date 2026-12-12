@@ -3,7 +3,7 @@ import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, Suspe
 import { BarChart3, Home, Settings, CalendarDays, Bell, Plus, X, Sparkles, Flame, Loader2, CheckCheck, Pill, ArrowLeft, Pencil, Trash2, ListChecks } from 'lucide-react';
 import { Habit, DailyLog, HabitStatus, User, CategoryDef, ThemeMode, Todo } from './types';
 import { getHabits, saveHabits, getTodayLogs, getLogs, saveLog, deleteLog, updateLogValue, getSettings, saveSettings, setCurrentUserId, clearUserCache, getLocalDate, initCategories, getCategories, getCategoryKind, getHabitStreak, getOverallStreak, isMedicineHabit, getMedicineAdherence, getStreakFor, updateCategory, getCategoryIdByName, getTodos, getAllTodos, saveTodos, upsertTodo, deleteTodo, getTodoLists, saveTodoLists } from './services/storageService';
-import { completeTodo, parseQuickAdd, scheduleTodoReminders, clearTodoReminders, todayStr, friendlyTime } from './services/todoService';
+import { completeTodo, parseQuickAdd, scheduleTodoReminders, clearTodoReminders, todayStr, friendlyTime, scheduleDigest, clearDigest } from './services/todoService';
 import { refreshPushOwner, forgetPushOnSignOut, pushActiveHere } from './services/pushService';
 import { scheduleReminders, clearReminders, showSystemNotification, requestNotificationPermission, registerServiceWorker, msUntilMidnight } from './services/reminderService';
 import { dayPartOf, greetingFor, quoteOfTheDay, DayPart, isNightNow } from './services/quotes';
@@ -88,6 +88,7 @@ export default function App() {
   const [todoAddSignal, setTodoAddSignal] = useState(0);
   const [todoToast, setTodoToast] = useState<{ text: string; undo?: Todo } | null>(null);
   const [focusTodo, setFocusTodo] = useState<Todo | null>(null);
+  const [digestVersion, setDigestVersion] = useState(0);
   const convertingTodo = useRef<string | null>(null);
   const [homeView, setHomeView] = useState<'routine' | 'timeline'>(() => (localStorage.getItem('lc_home_view') === 'timeline' ? 'timeline' : 'routine'));
   
@@ -230,6 +231,17 @@ export default function App() {
     });
     return () => clearTodoReminders();
   }, [currentUser, todos, notificationsOn, today]);
+
+  // Morning plan and evening nudge while the app is open; with phone notifications on, the server sends them.
+  useEffect(() => {
+    if (!currentUser || !notificationsOn) { clearDigest(); return; }
+    scheduleDigest(getSettings().digest, habits, todos, async (title, body, kind) => {
+      if (pushActiveHere()) return;
+      const shown = await showSystemNotification(title, body, `digest-${kind}`);
+      if (!shown || document.visibilityState === 'visible') setReminderBanner({ id: `todo:digest-${kind}`, title, description: body, time: '', category: '', frequency: [], enabled: true } as Habit);
+    });
+    return () => clearDigest();
+  }, [currentUser, habits, todos, notificationsOn, today, digestVersion]);
 
   // Quietly fetch the other tabs after start-up, so they open instantly (and work offline).
   useEffect(() => {
@@ -879,7 +891,7 @@ export default function App() {
             <SettingsScreen
                 user={currentUser} habits={habits} themeMode={themeMode} darkMode={darkMode} onChangeTheme={changeTheme} onProfileChanged={updateProfile} onLogout={handleLogout}
                 onDeleteAccount={handleDeleteAccount} syncStatus={syncStatus}
-                notificationsOn={notificationsOn} onToggleNotifications={toggleNotifications} onTestReminder={sendTestReminder}
+                notificationsOn={notificationsOn} onToggleNotifications={toggleNotifications} onTestReminder={sendTestReminder} onDigestChanged={() => setDigestVersion(v => v + 1)}
                 onCategoriesChanged={refreshHabits}
                 onOpenEditor={(habit) => { setEditingHabit(habit || {}); setIsEditorOpen(true); }}
             />
@@ -968,7 +980,7 @@ export default function App() {
         <div className="fixed top-4 left-4 right-4 z-[70] max-w-md mx-auto surface !rounded-2xl !shadow-2xl p-4 flex items-center gap-3 animate-in slide-in-from-top-4">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-primary-600 to-secondary text-white"><Bell size={18} /></div>
           <div className="flex-1 min-w-0">
-            <p className="text-sm font-bold text-slate-900 dark:text-white truncate">{reminderBanner.id.startsWith('todo:') ? 'To-do: ' : 'Time for '}{reminderBanner.title}</p>
+            <p className="text-sm font-bold text-slate-900 dark:text-white truncate">{reminderBanner.id.startsWith('todo:digest') ? '' : reminderBanner.id.startsWith('todo:') ? 'To-do: ' : 'Time for '}{reminderBanner.title}</p>
             <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{reminderBanner.description || (reminderBanner.time ? `Scheduled at ${reminderBanner.time}` : 'Reminder')}</p>
           </div>
           <button onClick={() => { const isTodo = reminderBanner.id.startsWith('todo:'); setReminderBanner(null); if (isTodo) openTodoPage(); else setActiveTab('home'); }} className="text-xs font-bold text-primary dark:text-primary-400 px-2 py-1">View</button>

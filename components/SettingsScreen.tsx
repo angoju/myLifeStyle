@@ -3,6 +3,7 @@ import React, { useEffect, useState, lazy, Suspense } from 'react';
 import { checkIsAdmin } from '../services/adminService';
 import { getNotificationPermission } from '../services/reminderService';
 import PushSetting from './PushSetting';
+import DigestSetting from './DigestSetting';
 import { User, Habit, ThemeMode } from '../types';
 import ProfileSheet, { Avatar } from './ProfileSheet';
 import { Bell, Moon, LogOut, ChevronRight, Plus, UserX, Layers, Upload, ListChecks, Cloud, CloudOff, RefreshCw, ShieldCheck, ChevronDown, Pencil, Sunrise, Sun, Sunset, MoonStar, SunMoon, Shield } from 'lucide-react';
@@ -28,6 +29,7 @@ interface SettingsScreenProps {
   notificationsOn: boolean;
   onToggleNotifications: () => void;
   onTestReminder: () => void;
+  onDigestChanged?: () => void;
   onCategoriesChanged: () => void;
   onDeleteAccount: () => void;
   syncStatus: SyncStatus;
@@ -51,7 +53,7 @@ const timesLabel = (n: number) => (n === 1 ? 'Once a day' : n === 2 ? 'Twice a d
 // "1 tablet, morning dose (twice a day)" -> "1 tablet": the chips already say when and how often.
 const shortNote = (d = '') => d.replace(/\(?\b(once|twice|thrice|\d+ times) a day\)?/gi, '').replace(/\b(morning|afternoon|evening|night) dose\b/gi, '').replace(/\s*,\s*(,\s*)*/g, ', ').replace(/^[\s,]+|[\s,]+$/g, '');
 
-const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, themeMode, darkMode, onChangeTheme, onProfileChanged, onLogout, onOpenEditor, notificationsOn, onToggleNotifications, onTestReminder, onCategoriesChanged, onDeleteAccount, syncStatus }) => {
+const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, themeMode, darkMode, onChangeTheme, onProfileChanged, onLogout, onOpenEditor, notificationsOn, onToggleNotifications, onTestReminder, onDigestChanged, onCategoriesChanged, onDeleteAccount, syncStatus }) => {
   const [timeSheet, setTimeSheet] = useState<{ dose: Habit; siblings: number } | null>(null);
   const [itemSheet, setItemSheet] = useState<Habit[] | null>(null);
   const [catSheet, setCatSheet] = useState<{ name: string; count: number } | null>(null);
@@ -239,6 +241,7 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, themeMode
             <Toggle checked={notificationsOn} onChange={onToggleNotifications} label="Reminders" />
           </div>
           {notificationsOn && <PushSetting />}
+          {notificationsOn && <DigestSetting onChanged={onDigestChanged} />}
           <div className="p-4">
             <div className="flex items-center gap-3">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400">{themeMode === 'auto' ? <SunMoon size={18} /> : darkMode ? <Moon size={18} /> : <Sun size={18} />}</div>

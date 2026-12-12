@@ -80,6 +80,15 @@ export interface AppSettings {
   notifications: boolean;
   avatar?: string; // small square JPEG as a data URL, synced with the account
   todoLists?: string[]; // the person's to-do lists, in their order
+  digest?: DigestSettings;
+}
+
+// Daily summary notifications: a morning plan and an evening nudge for unfinished tasks.
+export interface DigestSettings {
+  morning: boolean;
+  morningAt: string; // HH:MM
+  evening: boolean;
+  eveningAt: string; // HH:MM
 }
 
 // --- To-do list (one-off and repeating tasks, separate from daily habits) ---

@@ -1,5 +1,7 @@
 import { Todo, TodoPriority, TodoRepeat } from '../types';
 import { toLocalDateString } from './storageService';
+import { digestMessage, DEFAULT_DIGEST } from '../worker/schedule';
+import type { Habit, DigestSettings } from '../types';
 
 // Dates here are local "YYYY-MM-DD" strings, so they never shift with the time zone.
 export const parseDate = (s: string) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
@@ -232,4 +234,23 @@ export const occurrencesBetween = (t: Todo, from: string, to: string): string[] 
     d = nextOccurrence(d, t.repeat!);
   }
   return out;
+};
+
+// Morning plan and evening nudge while the app is open (phone push sends them when it is closed).
+let digestTimers: number[] = [];
+export const clearDigest = () => { digestTimers.forEach(t => window.clearTimeout(t)); digestTimers = []; };
+export const scheduleDigest = (settings: Partial<DigestSettings> | undefined, habits: Habit[], todos: Todo[], onDue: (title: string, body: string, kind: string) => void) => {
+  clearDigest();
+  const d = { ...DEFAULT_DIGEST, ...(settings || {}) };
+  (['morning', 'evening'] as const).forEach(kind => {
+    if (!d[kind]) return;
+    const [h, m] = d[`${kind}At` as 'morningAt' | 'eveningAt'].split(':').map(Number);
+    const at = new Date(); at.setHours(h, m, 0, 0);
+    const delay = at.getTime() - Date.now();
+    if (delay <= 0) return;
+    digestTimers.push(window.setTimeout(() => {
+      const msg = digestMessage(kind, habits, [], todos as any, todayStr(), new Date().getDay());
+      if (msg) onDue(msg.title, msg.body, kind);
+    }, delay));
+  });
 };
