@@ -1,11 +1,11 @@
 
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, Suspense, lazy } from 'react';
 import { BarChart3, Home, Settings, CalendarDays, Bell, Plus, X, Sparkles, Flame, Loader2, CheckCheck, Pill, ArrowLeft, Pencil, Trash2, ListChecks } from 'lucide-react';
-import { Habit, DailyLog, HabitStatus, User, CategoryDef } from './types';
+import { Habit, DailyLog, HabitStatus, User, CategoryDef, ThemeMode } from './types';
 import { getHabits, saveHabits, getTodayLogs, getLogs, saveLog, deleteLog, updateLogValue, getSettings, saveSettings, setCurrentUserId, clearUserCache, getLocalDate, initCategories, getCategories, getCategoryKind, getHabitStreak, getOverallStreak, isMedicineHabit, getMedicineAdherence, getStreakFor, updateCategory, getCategoryIdByName } from './services/storageService';
 import { refreshPushOwner, forgetPushOnSignOut, pushActiveHere } from './services/pushService';
 import { scheduleReminders, clearReminders, showSystemNotification, requestNotificationPermission, registerServiceWorker, msUntilMidnight } from './services/reminderService';
-import { dayPartOf, greetingFor, quoteOfTheDay, DayPart } from './services/quotes';
+import { dayPartOf, greetingFor, quoteOfTheDay, DayPart, isNightNow } from './services/quotes';
 import { supabase } from './services/supabaseClient';
 import { toAppUser, signOut, deleteMyAccount } from './services/authService';
 import { startSync, stopSync, refreshFromCloud, scrubLegacyPasswords, onSyncStatus, SyncStatus } from './services/syncService';
@@ -53,7 +53,10 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<'home' | 'history' | 'dashboard' | 'settings'>('home');
   const [habits, setHabits] = useState<Habit[]>([]);
   const [logs, setLogs] = useState<DailyLog[]>([]);
-  const [darkMode, setDarkMode] = useState(false);
+  const [themeMode, setThemeMode] = useState<ThemeMode>('auto');
+  const [clockTick, setClockTick] = useState(0);
+  const darkMode = themeMode === 'auto' ? isNightNow() : themeMode === 'dark';
+  void clockTick;
   const [quoteHiddenFor, setQuoteHiddenFor] = useState(() => localStorage.getItem('lc_quote_hidden') || '');
   const [categories, setCategories] = useState<CategoryDef[]>([]);
   const [allLogs, setAllLogs] = useState<DailyLog[]>([]);
@@ -156,7 +159,8 @@ export default function App() {
     initCategories();
 
     const settings = getSettings();
-    setDarkMode(settings.darkMode);
+    setThemeMode(settings.themeMode ?? 'auto');
+    setCurrentUser(u => (u ? { ...u, avatar: settings.avatar } : u));
     setNotificationsOn(settings.notifications);
     setHabits(getHabits());
     setCategories(getCategories());
@@ -204,9 +208,18 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (darkMode) document.documentElement.classList.add('dark');
-    else document.documentElement.classList.remove('dark');
+    document.documentElement.classList.toggle('dark', darkMode);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', darkMode ? '#0b1120' : '#4f46e5');
   }, [darkMode]);
+
+  // In auto mode, re-check once a minute (and on return to the app) so the theme flips at dusk and dawn.
+  useEffect(() => {
+    if (themeMode !== 'auto') return;
+    const bump = () => setClockTick(t => t + 1);
+    const id = window.setInterval(bump, 60 * 1000);
+    document.addEventListener('visibilitychange', bump);
+    return () => { window.clearInterval(id); document.removeEventListener('visibilitychange', bump); };
+  }, [themeMode]);
 
   const handleLogout = async () => {
     const uid = currentUser?.id;
@@ -321,11 +334,14 @@ export default function App() {
     if (!shown) setReminderBanner(sample);
   };
 
-  const toggleTheme = () => {
-    const newMode = !darkMode;
-    setDarkMode(newMode);
-    saveSettings({ ...getSettings(), darkMode: newMode });
+  const changeTheme = (mode: ThemeMode) => {
+    setThemeMode(mode);
+    const prev = getSettings();
+    saveSettings({ ...prev, themeMode: mode, darkMode: mode === 'auto' ? prev.darkMode : mode === 'dark' });
   };
+
+  // Name or photo changed in the profile sheet.
+  const updateProfile = (patch: Partial<User>) => setCurrentUser(u => (u ? { ...u, ...patch } : u));
 
   const getDailyHabits = () => {
     const todayIndex = new Date().getDay();
@@ -690,7 +706,7 @@ export default function App() {
         {activeTab === 'history' && <Suspense fallback={<TabLoading />}><HistoryScreen habits={habits} /></Suspense>}
         {activeTab === 'settings' && (
             <SettingsScreen
-                user={currentUser} habits={habits} darkMode={darkMode} onToggleTheme={toggleTheme} onLogout={handleLogout}
+                user={currentUser} habits={habits} themeMode={themeMode} darkMode={darkMode} onChangeTheme={changeTheme} onProfileChanged={updateProfile} onLogout={handleLogout}
                 onDeleteAccount={handleDeleteAccount} syncStatus={syncStatus}
                 notificationsOn={notificationsOn} onToggleNotifications={toggleNotifications} onTestReminder={sendTestReminder}
                 onCategoriesChanged={refreshHabits}
@@ -724,13 +740,12 @@ export default function App() {
                   <React.Fragment key={id}>
                     <div className="relative flex w-[4.75rem] shrink-0 flex-col items-center self-stretch">
                       {/* The bar rises into a soft hump around the button, same surface and border as the bar */}
-                      <span aria-hidden className="nav-hump absolute -top-[2.4rem] h-[4.4rem] w-[4.4rem] rounded-full border border-slate-200/70 bg-white/85 backdrop-blur-xl dark:border-white/[0.08] dark:bg-card/85" />
+                      <span aria-hidden className="nav-hump absolute -top-[1.7rem] h-[4.4rem] w-[4.4rem] rounded-full border border-slate-200/70 bg-white/85 backdrop-blur-xl dark:border-white/[0.08] dark:bg-card/85" />
                       <button onClick={() => { tap(12); setEditingHabit(currentCategory ? { category: currentCategory, frequency: [0, 1, 2, 3, 4, 5, 6] } : {}); setIsEditorOpen(true); }}
                         aria-label="New habit"
-                        className="nav-add group absolute -top-[1.9rem] flex h-[3.4rem] w-[3.4rem] items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 via-primary-600 to-violet-600 text-white shadow-[0_8px_20px_-6px_rgba(79,70,229,0.7),inset_0_1px_0_rgba(255,255,255,0.35)] transition duration-200 hover:shadow-[0_12px_28px_-6px_rgba(79,70,229,0.8),inset_0_1px_0_rgba(255,255,255,0.35)] active:scale-90">
+                        className="nav-add group absolute -top-[1.2rem] flex h-[3.4rem] w-[3.4rem] items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 via-primary-600 to-violet-600 text-white shadow-[0_8px_20px_-6px_rgba(79,70,229,0.7),inset_0_1px_0_rgba(255,255,255,0.35)] transition duration-200 hover:shadow-[0_12px_28px_-6px_rgba(79,70,229,0.8),inset_0_1px_0_rgba(255,255,255,0.35)] active:scale-90">
                         <Plus size={28} strokeWidth={2.6} className="transition-transform duration-300 group-hover:rotate-90 group-active:rotate-90" />
                       </button>
-                      <span className="mt-auto pb-2.5 text-[10px] font-semibold text-slate-500 dark:text-slate-300">Habit</span>
                     </div>
                     {tab}
                   </React.Fragment>

@@ -26,6 +26,7 @@ export interface User {
   password?: string;
   authType: 'email' | 'google' | 'apple';
   createdAt: number;
+  avatar?: string;
 }
 
 export interface Habit {
@@ -70,7 +71,12 @@ export interface CategoryDef {
   kind?: CategoryKind;
 }
 
+// 'auto' follows the time of day: light by day, dark at night.
+export type ThemeMode = 'auto' | 'light' | 'dark';
+
 export interface AppSettings {
-  darkMode: boolean;
+  darkMode: boolean; // last manual choice, kept for older app versions
+  themeMode?: ThemeMode;
   notifications: boolean;
+  avatar?: string; // small square JPEG as a data URL, synced with the account
 }

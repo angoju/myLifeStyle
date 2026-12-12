@@ -1,5 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, ArrowLeft, Check, SkipForward, X, Clock } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ArrowLeft, Check, SkipForward, X, Clock, Download, FileSpreadsheet, FileText, Loader2 } from 'lucide-react';
+import { Sheet } from './HabitActions';
+import { download } from '../services/importService';
 import { DailyLog, Habit, HabitStatus } from '../types';
 import { getLogs, toLocalDateString, isMedicineHabit } from '../services/storageService';
 import { getHabitIcon, formatDuration } from './HabitCard';
@@ -36,6 +38,85 @@ const entriesFor = (ds: string, habits: Habit[], logsByDate: Map<string, DailyLo
     });
 };
 
+type Range = 'month' | '30' | 'all';
+
+// One row per scheduled habit per day, oldest first.
+const buildRows = (from: string, to: string, habits: Habit[], logsByDate: Map<string, DailyLog[]>, todayStr: string) => {
+  const head = ['Date', 'Day', 'Time', 'Category', 'Habit', 'Status', 'Done at', 'Minutes'];
+  const rows: (string | number)[][] = [];
+  for (let d = parseDate(from); toLocalDateString(d) <= to; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 12)) {
+    const ds = toLocalDateString(d);
+    entriesFor(ds, habits, logsByDate, todayStr).filter(e => e.state !== 'upcoming').forEach(e => {
+      rows.push([
+        ds, WEEKDAYS[d.getDay()], e.habit.time, e.habit.category, e.habit.title,
+        e.state === 'done' ? (isMedicineHabit(e.habit) ? 'Taken' : 'Done') : e.state === 'skipped' ? 'Skipped' : 'Missed',
+        e.state === 'done' && e.log ? new Date(e.log.timestamp).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }) : '',
+        e.value > 0 ? e.value : '',
+      ]);
+    });
+  }
+  return [head, ...rows];
+};
+
+const ExportSheet: React.FC<{ month: Date; firstDate: string; todayStr: string; habits: Habit[]; logsByDate: Map<string, DailyLog[]>; onClose: () => void }> = ({ month, firstDate, todayStr, habits, logsByDate, onClose }) => {
+  const [range, setRange] = useState<Range>('month');
+  const [busy, setBusy] = useState<'csv' | 'xlsx' | null>(null);
+  const monthLabel = month.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  const span = (): [string, string] => {
+    let from = range === 'month' ? toLocalDateString(month) : range === '30' ? toLocalDateString(new Date(Date.now() - 29 * 864e5)) : firstDate;
+    let to = range === 'month' ? toLocalDateString(new Date(month.getFullYear(), month.getMonth() + 1, 0)) : todayStr;
+    if (from < firstDate) from = firstDate;
+    if (to > todayStr) to = todayStr;
+    return [from, to];
+  };
+  const [from, to] = span();
+  const rows = useMemo(() => (from <= to ? buildRows(from, to, habits, logsByDate, todayStr) : [[]]), [from, to, habits, logsByDate, todayStr]);
+  const count = Math.max(rows.length - 1, 0);
+  const name = `habit-history-${from}-to-${to}`;
+
+  const save = async (kind: 'csv' | 'xlsx') => {
+    setBusy(kind);
+    try {
+      if (kind === 'csv') {
+        const csv = rows.map(r => r.map(v => { const t = String(v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; }).join(',')).join('\r\n');
+        download(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }), `${name}.csv`);
+      } else {
+        const XLSX = await import('xlsx');
+        const ws = XLSX.utils.aoa_to_sheet(rows);
+        ws['!cols'] = [{ wch: 12 }, { wch: 6 }, { wch: 7 }, { wch: 18 }, { wch: 28 }, { wch: 9 }, { wch: 9 }, { wch: 9 }];
+        ws['!autofilter'] = { ref: `A1:H${rows.length}` };
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'History');
+        const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+        download(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${name}.xlsx`);
+      }
+    } finally { setBusy(null); }
+  };
+
+  return (
+    <Sheet title="Export history" subtitle="Download what you did each day" onClose={onClose}>
+      <label className="field-label">Range</label>
+      <div role="radiogroup" aria-label="Range" className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-white/[0.06]">
+        {([['month', monthLabel.split(' ')[0]], ['30', 'Last 30 days'], ['all', 'Everything']] as const).map(([id, label]) => (
+          <button key={id} role="radio" aria-checked={range === id} onClick={() => setRange(id)}
+            className={`truncate rounded-lg px-1 py-2 text-xs font-semibold transition ${range === id ? 'bg-white text-primary shadow-sm dark:bg-card dark:text-primary-400' : 'text-slate-500 dark:text-slate-400'}`}>{label}</button>
+        ))}
+      </div>
+      <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+        {count ? <>{parseDate(from).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} – {parseDate(to).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} · <b className="text-slate-700 dark:text-slate-200">{count}</b> rows</> : 'Nothing tracked in this range.'}
+      </p>
+      <div className="mt-5 grid grid-cols-2 gap-2.5">
+        <button onClick={() => save('xlsx')} disabled={!count || !!busy} className="btn-primary disabled:opacity-50">
+          {busy === 'xlsx' ? <Loader2 size={17} className="animate-spin" /> : <FileSpreadsheet size={17} />} Excel
+        </button>
+        <button onClick={() => save('csv')} disabled={!count || !!busy} className="btn-ghost disabled:opacity-50">
+          {busy === 'csv' ? <Loader2 size={17} className="animate-spin" /> : <FileText size={17} />} CSV
+        </button>
+      </div>
+    </Sheet>
+  );
+};
+
 const HistoryScreen: React.FC<HistoryScreenProps> = ({ habits }) => {
   const todayStr = toLocalDateString(new Date());
   const logs = useMemo(() => getLogs(), []);
@@ -50,6 +131,7 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({ habits }) => {
   const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [selected, setSelected] = useState(todayStr);
   const [openCat, setOpenCat] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
   const dayRef = useRef<HTMLElement>(null);
   const showDay = () => window.setTimeout(() => dayRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
 
@@ -111,12 +193,17 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({ habits }) => {
 
   return (
     <div className="space-y-4 pb-24">
-      <div className="flex items-end justify-between px-1 pt-6">
-        <h1 className="text-[28px] tracking-tight text-slate-900 dark:text-white">
+      <div className="flex justify-end px-1 pt-4">
+        <button onClick={() => setExporting(true)} aria-label="Export history" className="inline-flex items-center gap-1.5 rounded-full bg-primary-50 px-3 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary-100 active:scale-95 dark:bg-primary/15 dark:text-primary-400">
+          <Download size={14} strokeWidth={2.5} /> Export
+        </button>
+      </div>
+      <div className="!mt-1 flex items-end justify-between gap-2 px-1">
+        <h1 className="min-w-0 whitespace-nowrap text-[28px] tracking-tight text-slate-900 dark:text-white">
           <span className="font-bold">{month.toLocaleDateString('en-US', { month: 'long' })}</span>{' '}
           <span className="font-normal text-slate-500 dark:text-slate-400">{month.getFullYear()}</span>
         </h1>
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5">
           <button onClick={() => shiftMonth(-1)} aria-label="Previous month" className="icon-btn !h-8 !w-8 bg-slate-100 dark:bg-white/[0.06]"><ChevronLeft size={17} /></button>
           <button onClick={goToday} className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-200 dark:bg-white/[0.06] dark:text-slate-200">Today</button>
           <button onClick={() => shiftMonth(1)} aria-label="Next month" className="icon-btn !h-8 !w-8 bg-slate-100 dark:bg-white/[0.06]"><ChevronRight size={17} /></button>
@@ -205,6 +292,8 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({ habits }) => {
           </ul>
         )}
       </section>
+
+      {exporting && <ExportSheet month={month} firstDate={firstDate} todayStr={todayStr} habits={habits} logsByDate={logsByDate} onClose={() => setExporting(false)} />}
     </div>
   );
 };

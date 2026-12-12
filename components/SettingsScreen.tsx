@@ -2,8 +2,9 @@
 import React, { useState } from 'react';
 import { getNotificationPermission } from '../services/reminderService';
 import PushSetting from './PushSetting';
-import { User, Habit } from '../types';
-import { Bell, Moon, LogOut, ChevronRight, Plus, UserX, Layers, Upload, ListChecks, Cloud, CloudOff, RefreshCw, ShieldCheck, ChevronDown, Pencil, Sunrise, Sun, Sunset, MoonStar } from 'lucide-react';
+import { User, Habit, ThemeMode } from '../types';
+import ProfileSheet, { Avatar } from './ProfileSheet';
+import { Bell, Moon, LogOut, ChevronRight, Plus, UserX, Layers, Upload, ListChecks, Cloud, CloudOff, RefreshCw, ShieldCheck, ChevronDown, Pencil, Sunrise, Sun, Sunset, MoonStar, SunMoon } from 'lucide-react';
 import { getHabitIcon } from './HabitCard';
 import { TimeSheet, ItemSheet, CategorySheet } from './HabitActions';
 import ImportDialog from './ImportDialog';
@@ -14,8 +15,10 @@ import CategoryManager from './CategoryManager';
 interface SettingsScreenProps {
   user: User;
   habits: Habit[];
+  themeMode: ThemeMode;
   darkMode: boolean;
-  onToggleTheme: () => void;
+  onChangeTheme: (mode: ThemeMode) => void;
+  onProfileChanged: (patch: Partial<User>) => void;
   onLogout: () => void;
   onOpenEditor: (habit?: Partial<Habit>) => void;
   notificationsOn: boolean;
@@ -44,7 +47,7 @@ const timesLabel = (n: number) => (n === 1 ? 'Once a day' : n === 2 ? 'Twice a d
 // "1 tablet, morning dose (twice a day)" -> "1 tablet": the chips already say when and how often.
 const shortNote = (d = '') => d.replace(/\(?\b(once|twice|thrice|\d+ times) a day\)?/gi, '').replace(/\b(morning|afternoon|evening|night) dose\b/gi, '').replace(/\s*,\s*(,\s*)*/g, ', ').replace(/^[\s,]+|[\s,]+$/g, '');
 
-const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, darkMode, onToggleTheme, onLogout, onOpenEditor, notificationsOn, onToggleNotifications, onTestReminder, onCategoriesChanged, onDeleteAccount, syncStatus }) => {
+const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, themeMode, darkMode, onChangeTheme, onProfileChanged, onLogout, onOpenEditor, notificationsOn, onToggleNotifications, onTestReminder, onCategoriesChanged, onDeleteAccount, syncStatus }) => {
   const [timeSheet, setTimeSheet] = useState<{ dose: Habit; siblings: number } | null>(null);
   const [itemSheet, setItemSheet] = useState<Habit[] | null>(null);
   const [catSheet, setCatSheet] = useState<{ name: string; count: number } | null>(null);
@@ -62,6 +65,7 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, darkMode,
   });
   const [showCatManager, setShowCatManager] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [showProfile, setShowProfile] = useState(false);
   const permission = getNotificationPermission();
   const permissionNote =
     permission === 'unsupported' ? 'This browser has no system notifications; reminders show inside the app. On iPhone, add the app to your Home Screen.'
@@ -93,18 +97,20 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, darkMode,
 
       {/* Profile */}
       <div className="surface flex items-center gap-4 p-4">
-        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-primary-600 to-secondary text-xl font-bold text-white shadow-lift">
-          {user.name.charAt(0).toUpperCase()}
-        </div>
-        <div className="min-w-0">
+        <button onClick={() => setShowProfile(true)} aria-label="Edit profile photo" className="relative transition active:scale-95">
+          <Avatar user={user} />
+          <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-white text-primary shadow ring-1 ring-slate-200 dark:bg-card dark:text-primary-400 dark:ring-white/10"><Pencil size={11} /></span>
+        </button>
+        <div className="min-w-0 flex-1">
           <h3 className="truncate text-base font-semibold text-slate-900 dark:text-white">{user.name}</h3>
           <p className="truncate text-sm text-slate-500 dark:text-slate-400">{user.email}</p>
           <p className={`mt-1 flex items-center gap-1 text-xs font-medium ${sync.cls}`}>
             <SyncIcon size={12} className={syncStatus === 'syncing' ? 'animate-spin' : ''} /> {sync.text}
           </p>
         </div>
+        <button onClick={() => setShowProfile(true)} className="shrink-0 rounded-full bg-primary-50 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary-100 dark:bg-primary/15 dark:text-primary-400">Edit</button>
         {user.authType === 'google' && (
-          <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-500 dark:bg-white/[0.06] dark:text-slate-400"><ShieldCheck size={11} /> Google</span>
+          <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-500 dark:bg-white/[0.06] dark:text-slate-400"><ShieldCheck size={11} /> Google</span>
         )}
       </div>
 
@@ -217,10 +223,22 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, darkMode,
             <Toggle checked={notificationsOn} onChange={onToggleNotifications} label="Reminders" />
           </div>
           {notificationsOn && <PushSetting />}
-          <div className="flex items-center gap-3 p-4">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400"><Moon size={18} /></div>
-            <p className="flex-1 text-sm font-semibold text-slate-900 dark:text-white">Dark mode</p>
-            <Toggle checked={darkMode} onChange={onToggleTheme} label="Dark mode" />
+          <div className="p-4">
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400">{themeMode === 'auto' ? <SunMoon size={18} /> : darkMode ? <Moon size={18} /> : <Sun size={18} />}</div>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-slate-900 dark:text-white">Theme</p>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{themeMode === 'auto' ? `Light by day, dark at night · ${darkMode ? 'dark' : 'light'} now` : themeMode === 'dark' ? 'Always dark' : 'Always light'}</p>
+              </div>
+            </div>
+            <div role="radiogroup" aria-label="Theme" className="mt-3 grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-white/[0.06]">
+              {([['auto', 'Auto', SunMoon], ['light', 'Light', Sun], ['dark', 'Dark', Moon]] as const).map(([mode, label, Icon]) => (
+                <button key={mode} role="radio" aria-checked={themeMode === mode} onClick={() => onChangeTheme(mode)}
+                  className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${themeMode === mode ? 'bg-white text-primary shadow-sm dark:bg-card dark:text-primary-400' : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'}`}>
+                  <Icon size={14} /> {label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </section>
@@ -242,6 +260,7 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, darkMode,
       {catSheet && <CategorySheet name={catSheet.name} count={catSheet.count} onClose={() => setCatSheet(null)} onChanged={onCategoriesChanged} />}
       {itemSheet && <ItemSheet doses={itemSheet} onClose={() => setItemSheet(null)} onChanged={onCategoriesChanged} />}
       {showCatManager && <CategoryManager onClose={() => { setShowCatManager(false); onCategoriesChanged(); }} />}
+      {showProfile && <ProfileSheet user={user} onClose={() => setShowProfile(false)} onChanged={onProfileChanged} />}
       {showImport && <ImportDialog onClose={() => setShowImport(false)} onImported={onCategoriesChanged} />}
     </div>
   );
