@@ -1,16 +1,20 @@
 
-import React, { useState } from 'react';
+import React, { useEffect, useState, lazy, Suspense } from 'react';
+import { checkIsAdmin } from '../services/adminService';
 import { getNotificationPermission } from '../services/reminderService';
 import PushSetting from './PushSetting';
 import { User, Habit, ThemeMode } from '../types';
 import ProfileSheet, { Avatar } from './ProfileSheet';
-import { Bell, Moon, LogOut, ChevronRight, Plus, UserX, Layers, Upload, ListChecks, Cloud, CloudOff, RefreshCw, ShieldCheck, ChevronDown, Pencil, Sunrise, Sun, Sunset, MoonStar, SunMoon } from 'lucide-react';
+import { Bell, Moon, LogOut, ChevronRight, Plus, UserX, Layers, Upload, ListChecks, Cloud, CloudOff, RefreshCw, ShieldCheck, ChevronDown, Pencil, Sunrise, Sun, Sunset, MoonStar, SunMoon, Shield } from 'lucide-react';
 import { getHabitIcon } from './HabitCard';
 import { TimeSheet, ItemSheet, CategorySheet } from './HabitActions';
 import ImportDialog from './ImportDialog';
 import type { SyncStatus } from '../services/syncService';
 import { formatFrequency } from '../constants';
 import CategoryManager from './CategoryManager';
+
+// Only admins ever open this, so it loads on demand.
+const AdminScreen = lazy(() => import('./AdminScreen'));
 
 interface SettingsScreenProps {
   user: User;
@@ -66,6 +70,18 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, themeMode
   const [showCatManager, setShowCatManager] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
+  // The server decides who is an admin; this only hides the row for everyone else.
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [showAdmin, setShowAdmin] = useState(false);
+  useEffect(() => {
+    let live = true;
+    checkIsAdmin().then(ok => {
+      if (!live) return;
+      setIsAdmin(ok);
+      if (ok && window.location.pathname === '/admin') setShowAdmin(true);
+    });
+    return () => { live = false; };
+  }, [user.id]);
   const permission = getNotificationPermission();
   const permissionNote =
     permission === 'unsupported' ? 'This browser has no system notifications; reminders show inside the app. On iPhone, add the app to your Home Screen.'
@@ -243,6 +259,20 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, themeMode
         </div>
       </section>
 
+      {isAdmin && (
+        <section>
+          <h2 className="section-title mb-2 px-1">Admin</h2>
+          <button onClick={() => setShowAdmin(true)} className="surface flex w-full items-center gap-3 p-4 text-left transition hover:bg-slate-50 dark:hover:bg-white/[0.03]">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-primary-600 to-secondary text-white"><Shield size={18} /></div>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-slate-900 dark:text-white">Manage users</p>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">See who signed up, suspend or delete accounts</p>
+            </div>
+            <ChevronRight size={18} className="text-slate-400" />
+          </button>
+        </section>
+      )}
+
       {/* Account */}
       <section>
         <h2 className="section-title mb-2 px-1">Account</h2>
@@ -261,6 +291,7 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, themeMode
       {itemSheet && <ItemSheet doses={itemSheet} onClose={() => setItemSheet(null)} onChanged={onCategoriesChanged} />}
       {showCatManager && <CategoryManager onClose={() => { setShowCatManager(false); onCategoriesChanged(); }} />}
       {showProfile && <ProfileSheet user={user} onClose={() => setShowProfile(false)} onChanged={onProfileChanged} />}
+      {showAdmin && <Suspense fallback={null}><AdminScreen currentUserId={user.id} onClose={() => { setShowAdmin(false); if (window.location.pathname === '/admin') window.history.replaceState(null, '', '/'); }} /></Suspense>}
       {showImport && <ImportDialog onClose={() => setShowImport(false)} onImported={onCategoriesChanged} />}
     </div>
   );

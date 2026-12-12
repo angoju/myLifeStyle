@@ -34,6 +34,12 @@ Rows with a time become daily habits. Rows without a time are added to that cate
 
 Your account and habits are stored in your browser on your own device. Nothing is sent to a server, so data isn't shared between devices. Clearing your browser data removes it.
 
+## Admin page
+
+Admins see a **Manage users** row in Settings (or open [the1243.com/admin](https://the1243.com/admin)). It lists every account with when they joined, last signed in and last synced, how many habits and logs they have and how many phones get reminders. An admin can search and filter, suspend an account (signs them out and blocks sign-in) or delete it with all its data. Every action is logged.
+
+Setup is one SQL file: run [supabase/admin.sql](supabase/admin.sql) in the Supabase SQL Editor, then the last line in it with your own email to make yourself admin. The checks happen in the database (`is_admin()` against the `app_admins` table), so there is no secret key in the app or the Worker, and nobody can make themselves admin from the app. Admin accounts can't be suspended or deleted from the page.
+
 ## Tech stack
 
 React 19, TypeScript, Vite, Tailwind CSS, Recharts and lucide-react icons. SheetJS reads Excel files, and it only loads when you import one. A small service worker handles notifications. The site is hosted on Cloudflare Workers (static assets).
