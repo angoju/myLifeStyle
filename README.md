@@ -80,3 +80,11 @@ services/importService   CSV / Excel parsing, preview and import
 services/geminiService   Optional motivational quote
 public/                  Service worker, manifest, icon, Cloudflare headers
 ```
+
+## Calendar sync, error monitoring and security (Dec 2026)
+
+- **Calendar sync** (Settings → Calendar sync): run [supabase/calendar.sql](supabase/calendar.sql). Each user gets a private link `/api/cal/<64-char token>.ics` served by the Worker; Google Calendar or iPhone Calendar subscribe to it. Habits become repeating events, to-dos with a date become events. "New link" revokes the old one.
+- **Error monitoring**: run [supabase/monitoring.sql](supabase/monitoring.sql). Crashes seen in the app (signed-in users, max 30/hour each, kept 90 days) show under "App errors" on the admin page. A crash screen with a Reload button replaces the blank page. The same file adds an 8 MB size limit per account row.
+- **Speed**: Tailwind is compiled at build time (`tailwind.config.js`, `index.css`) instead of the Tailwind CDN script, and libraries are split into their own cached files.
+- **Security headers** in `public/_headers`: Content-Security-Policy (only this site, Supabase, Open-Meteo and Google Fonts), HSTS, Permissions-Policy.
+- **Offline**: everything saves on the phone first. If the app opens without internet it keeps working, then pulls and merges the cloud copy before uploading when the connection returns (retries with back-off).

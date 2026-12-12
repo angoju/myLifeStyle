@@ -14,7 +14,8 @@ import type { SyncStatus } from '../services/syncService';
 import { formatFrequency } from '../constants';
 import CategoryManager from './CategoryManager';
 import { BackupSheet, DeleteAccountSheet } from './DataSheets';
-import { DatabaseBackup } from 'lucide-react';
+import { DatabaseBackup, CalendarDays } from 'lucide-react';
+const CalendarSheet = lazy(() => import('./CalendarSheet'));
 
 // Only admins ever open this, so it loads on demand.
 const AdminScreen = lazy(() => import('./AdminScreen'));
@@ -59,6 +60,7 @@ const shortNote = (d = '') => d.replace(/\(?\b(once|twice|thrice|\d+ times) a da
 const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, themeMode, darkMode, onChangeTheme, onProfileChanged, onLogout, onOpenEditor, notificationsOn, onToggleNotifications, onTestReminder, onDigestChanged, onCategoriesChanged, onDeleteAccount, onDataRestored, syncStatus }) => {
   const [showBackup, setShowBackup] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
+  const [showCalendar, setShowCalendar] = useState(false);
   const [timeSheet, setTimeSheet] = useState<{ dose: Habit; siblings: number } | null>(null);
   const [itemSheet, setItemSheet] = useState<Habit[] | null>(null);
   const [catSheet, setCatSheet] = useState<{ name: string; count: number } | null>(null);
@@ -266,6 +268,18 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, themeMode
         </div>
       </section>
 
+      <section>
+        <h2 className="section-title mb-2 px-1">Calendar</h2>
+        <button onClick={() => setShowCalendar(true)} className="surface flex w-full items-center gap-3 p-4 text-left transition hover:bg-slate-50 dark:hover:bg-white/[0.03]">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-emerald-500 text-white"><CalendarDays size={18} /></div>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-slate-900 dark:text-white">Calendar sync</p>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">See habits and to-dos in Google Calendar or iPhone Calendar</p>
+          </div>
+          <ChevronRight size={18} className="text-slate-400" />
+        </button>
+      </section>
+
       {isAdmin && (
         <section>
           <h2 className="section-title mb-2 px-1">Admin</h2>
@@ -304,6 +318,7 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, themeMode
       {showCatManager && <CategoryManager onClose={() => { setShowCatManager(false); onCategoriesChanged(); }} />}
       {showProfile && <ProfileSheet user={user} onClose={() => setShowProfile(false)} onChanged={onProfileChanged} />}
       {showAdmin && <Suspense fallback={null}><AdminScreen currentUserId={user.id} onClose={() => { setShowAdmin(false); if (window.location.pathname === '/admin') window.history.replaceState(null, '', '/'); }} /></Suspense>}
+      {showCalendar && <Suspense fallback={null}><CalendarSheet onClose={() => setShowCalendar(false)} /></Suspense>}
       {showBackup && <BackupSheet user={user} onClose={() => setShowBackup(false)} onRestored={onDataRestored} />}
       {showDelete && <DeleteAccountSheet user={user} onClose={() => setShowDelete(false)} onConfirm={onDeleteAccount} />}
       {showImport && <ImportDialog onClose={() => setShowImport(false)} onImported={onCategoriesChanged} />}

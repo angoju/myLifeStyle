@@ -1,7 +1,8 @@
 // Cloudflare Worker for the1243.com: serves the app and, once a minute, sends phone
 // notifications for reminders that are due (Web Push), even when the app is closed.
 import { buildPushPayload } from '@block65/webcrypto-web-push';
-import { dueReminders, dueTodoReminders, dueDigests, Digest, Habit, Log, Todo } from './schedule';
+import { dueReminders, dueTodoReminders, dueDigests, Digest, Habit, Log, Todo, localParts, safeTz } from './schedule';
+import { buildIcs } from './ics';
 
 interface Env {
   ASSETS: { fetch: (req: Request) => Promise<Response> };
@@ -86,11 +87,33 @@ const handleTest = async (req: Request, env: Env) => {
   return Response.json({ ok: status < 300, status }, { status: status < 300 ? 200 : 502 });
 };
 
+// GET /api/cal/<token>.ics: the calendar feed (supabase/calendar.sql). The token is the only key.
+const handleCalendar = async (token: string, env: Env) => {
+  if (!/^[0-9a-f]{64}$/.test(token)) return new Response('Not found', { status: 404 });
+  const rows = await rpc(env, 'calendar_feed_data', { p_token: token }) as { habits: any[]; todos: any[]; tz: string }[] | null;
+  const row = rows?.[0];
+  if (!row) return new Response('Not found', { status: 404 });
+  const tz = safeTz(row.tz);
+  const body = buildIcs(row.habits || [], row.todos || [], tz, localParts(Date.now(), tz).date);
+  return new Response(body, {
+    headers: {
+      'Content-Type': 'text/calendar; charset=utf-8',
+      'Content-Disposition': 'inline; filename="daily-coach.ics"',
+      'Cache-Control': 'private, max-age=900',
+      'X-Robots-Tag': 'noindex',
+    },
+  });
+};
+
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname === '/api/push/test' && req.method === 'POST') {
       try { return await handleTest(req, env); } catch (err) { return Response.json({ error: String(err) }, { status: 500 }); }
+    }
+    const cal = url.pathname.match(/^\/api\/cal\/([^/.]+)\.ics$/);
+    if (cal && (req.method === 'GET' || req.method === 'HEAD')) {
+      try { return await handleCalendar(cal[1], env); } catch (err) { console.error('calendar feed', err); return new Response('Calendar feed unavailable', { status: 503 }); }
     }
     if (url.pathname.startsWith('/api/')) return Response.json({ error: 'Not found' }, { status: 404 });
     return env.ASSETS.fetch(req);

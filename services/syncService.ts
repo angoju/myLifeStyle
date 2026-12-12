@@ -13,10 +13,17 @@ const PUSH_DELAY_MS = 1200;
 const dirtyKey = (uid: string) => `lc_${uid}_dirty`;
 
 let activeUid: string | null = null;
+let activeUser: User | null = null;
+// False until this session has read the cloud copy. Until then a push would overwrite changes
+// made on other devices, so we pull and merge first (e.g. when the app was opened offline).
+let pulled = false;
 let pushTimer: number | null = null;
 let statusListener: ((s: SyncStatus) => void) | null = null;
 
 const setStatus = (s: SyncStatus) => statusListener?.(s);
+// Called when a delayed first sync finishes, so the screens can reload merged data.
+let syncedListener: (() => void) | null = null;
+export const onLateSync = (fn: (() => void) | null) => { syncedListener = fn; };
 export const onSyncStatus = (fn: ((s: SyncStatus) => void) | null) => { statusListener = fn; };
 
 const isDirty = (uid: string) => localStorage.getItem(dirtyKey(uid)) === '1';
@@ -80,6 +87,7 @@ const fetchRemote = async (uid: string): Promise<Blob | null> => {
 
 export const pushNow = async (uid = activeUid): Promise<boolean> => {
   if (!supabase || !uid) return false;
+  if (!pulled && activeUser && uid === activeUid) { await startSync(activeUser); return pulled && !isDirty(uid); }
   if (pushTimer) { window.clearTimeout(pushTimer); pushTimer = null; }
   const blob = readUserBlob(uid);
   setStatus('syncing');
@@ -102,12 +110,44 @@ export const pushNow = async (uid = activeUid): Promise<boolean> => {
   if (error) {
     console.warn('Sync push failed:', error.message);
     setStatus(navigator.onLine ? 'error' : 'offline');
+    scheduleRetry();
     return false;
   }
+  retryDelay = RETRY_MIN_MS;
   if (uid === activeUid) setDirty(uid, false);
   setStatus('saved');
   return true;
 };
+
+// Offline mode: everything is saved on the phone first. When a push fails (no signal), try
+// again with growing gaps, and right away when the phone comes back online.
+const RETRY_MIN_MS = 15000, RETRY_MAX_MS = 5 * 60 * 1000;
+let retryDelay = RETRY_MIN_MS;
+let retryTimer: number | null = null;
+function scheduleRetry() {
+  if (retryTimer || !activeUid) return;
+  retryTimer = window.setTimeout(() => {
+    retryTimer = null;
+    if (!navigator.onLine) return;
+    if (activeUser && !pulled) startSync(activeUser).then(() => syncedListener?.());
+    else if (activeUid && isDirty(activeUid)) pushNow();
+  }, retryDelay);
+  retryDelay = Math.min(RETRY_MAX_MS, retryDelay * 2);
+}
+const onOnline = () => {
+  retryDelay = RETRY_MIN_MS;
+  if (activeUser && !pulled) { startSync(activeUser).then(() => syncedListener?.()); return; }
+  if (activeUid && isDirty(activeUid)) pushNow();
+  else if (activeUid) setStatus('saved');
+};
+const onOffline = () => { if (activeUid) setStatus('offline'); };
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', onOnline);
+  window.addEventListener('offline', onOffline);
+}
+
+// Changes saved on this device that haven't reached the cloud yet.
+export const hasUnsyncedChanges = () => !!activeUid && isDirty(activeUid);
 
 const todosDiffer = (a: Blob, b: Blob) => JSON.stringify(a.todos ?? []) !== JSON.stringify(b.todos ?? []);
 
@@ -115,6 +155,7 @@ const schedulePush = () => {
   if (!activeUid) return;
   setDirty(activeUid, true);
   if (pushTimer) window.clearTimeout(pushTimer);
+  if (!navigator.onLine) { setStatus('offline'); return; } // sent by onOnline
   pushTimer = window.setTimeout(() => { pushNow(); }, PUSH_DELAY_MS);
 };
 
@@ -138,8 +179,18 @@ export const scrubLegacyPasswords = () => {
 };
 
 // Brings the local cache up to date for this account. Call after sign-in, before reading data.
-export const startSync = async (user: User): Promise<void> => {
+let inFlight: { uid: string; p: Promise<void> } | null = null;
+export const startSync = (user: User): Promise<void> => {
+  if (inFlight && inFlight.uid === user.id) return inFlight.p;
+  const p = doStartSync(user).finally(() => { if (inFlight?.p === p) inFlight = null; });
+  inFlight = { uid: user.id, p };
+  return p;
+};
+
+const doStartSync = async (user: User): Promise<void> => {
   activeUid = user.id;
+  activeUser = user;
+  pulled = false;
   setWriteListener(schedulePush);
   if (!supabase) return;
 
@@ -151,8 +202,10 @@ export const startSync = async (user: User): Promise<void> => {
   } catch (e: any) {
     console.warn('Sync pull failed:', e?.message || e);
     setStatus(navigator.onLine ? 'error' : 'offline');
-    return; // keep working from the local cache
+    scheduleRetry();
+    return; // keep working from the local cache; onOnline / the retry pulls again
   }
+  pulled = true;
 
   if (!remote) {
     // First sign-in for this account: start from this browser's cache, plus data from the
@@ -175,6 +228,7 @@ export const startSync = async (user: User): Promise<void> => {
 
 // Pulls the latest copy (e.g. when the app returns to the foreground). Returns true if data changed.
 export const refreshFromCloud = async (): Promise<boolean> => {
+  if (supabase && activeUser && !pulled) { await startSync(activeUser); return pulled; }
   if (!supabase || !activeUid || isDirty(activeUid)) return false;
   try {
     const remote = await fetchRemote(activeUid);
@@ -193,8 +247,11 @@ export const refreshFromCloud = async (): Promise<boolean> => {
 export const stopSync = async (opts: { flush: boolean }) => {
   if (opts.flush && activeUid && isDirty(activeUid)) await pushNow(activeUid);
   if (pushTimer) { window.clearTimeout(pushTimer); pushTimer = null; }
+  if (retryTimer) { window.clearTimeout(retryTimer); retryTimer = null; }
   setWriteListener(null);
   activeUid = null;
+  activeUser = null;
+  pulled = false;
 };
 
 // After a backup is restored into the local cache: upload it now (or as soon as we're online).

@@ -17,7 +17,7 @@ export const localParts = (at: number, tz: string) => {
   return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}`, weekday: WEEKDAYS[p.weekday] };
 };
 
-const safeTz = (tz: string) => {
+export const safeTz = (tz: string) => {
   try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return tz; } catch { return 'Asia/Kolkata'; }
 };
 
