@@ -1,13 +1,17 @@
 
 import React, { useMemo } from 'react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, PieChart, Pie, CartesianGrid } from 'recharts';
-import { Target, Flame, Trophy, CheckCircle2 } from 'lucide-react';
+import { Target, Flame, Trophy, CheckCircle2, CalendarCheck, ChevronRight, Lightbulb } from 'lucide-react';
 import { Habit, HabitStatus, CategoryDef } from '../types';
+import { AchievementInput, computeAchievements, findPatterns } from '../services/insightsService';
+import Achievements from './Achievements';
 import { getLogs, getLocalDate, getCategoryKind, getHabitStreak, getOverallStreak, getBestStreak, isMedicineHabit } from '../services/storageService';
 
 interface DashboardProps {
   habits: Habit[];
   categories: CategoryDef[];
+  input: AchievementInput;
+  onOpenReview: () => void;
 }
 
 const formatHours = (minutes: number) => Math.round((minutes / 60) * 10) / 10;
@@ -17,7 +21,10 @@ const formatMinutes = (minutes: number) => {
   return h > 0 ? (m > 0 ? `${h}h ${m}m` : `${h}h`) : `${m}m`;
 };
 
-const Dashboard: React.FC<DashboardProps> = ({ habits, categories }) => {
+const Dashboard: React.FC<DashboardProps> = ({ habits, categories, input, onOpenReview }) => {
+  const ach = useMemo(() => computeAchievements(input), [input]);
+  const sleepIds = useMemo(() => habits.filter(h => getCategoryKind(h.category, categories) === 'sleep').map(h => h.id), [habits, categories]);
+  const pat = useMemo(() => findPatterns({ ...input, sleepIds }), [input, sleepIds]);
   const logs = useMemo(() => getLogs(), []);
   // Streaks are for regular habits; medicines are tracked by doses taken.
   const regularLogs = useMemo(() => {
@@ -126,6 +133,17 @@ const Dashboard: React.FC<DashboardProps> = ({ habits, categories }) => {
         <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">How your routine is going.</p>
       </div>
 
+      <Achievements level={ach.level} badges={ach.badges} />
+
+      <button onClick={onOpenReview} className="surface flex w-full items-center gap-3 p-4 text-left transition hover:bg-slate-50 active:scale-[0.99] dark:hover:bg-white/[0.03]">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500 to-fuchsia-500 text-white"><CalendarCheck size={18} /></div>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold text-slate-900 dark:text-white">Weekly review</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Habits, medicines and tasks for the week, and a plan for the next one</p>
+        </div>
+        <ChevronRight size={18} className="text-slate-400" />
+      </button>
+
       <div className="grid grid-cols-2 gap-3">
         {kpis.map(({ label, value, sub, icon: Icon, tint }) => (
           <div key={label} className="surface p-4">
@@ -174,6 +192,43 @@ const Dashboard: React.FC<DashboardProps> = ({ habits, categories }) => {
           </div>
         </div>
       )}
+
+      <div className="surface p-5">
+        <h3 className="flex items-center gap-1.5 text-base font-semibold text-slate-900 dark:text-white"><Lightbulb size={17} className="text-amber-500" /> Your patterns</h3>
+        <p className="mb-3 text-xs text-slate-400">From the last 8 weeks: best days and times, and how sleep, mood, water and steps go with your habits.</p>
+        {pat.patterns.length === 0 ? (
+          <p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-500 dark:bg-white/[0.03] dark:text-slate-400">Keep logging for a week or two. Rate your mood and log sleep on Today, and patterns show up here.</p>
+        ) : (
+          <ul className="space-y-2">
+            {pat.patterns.map(p => (
+              <li key={p.id} className={`flex gap-3 rounded-xl p-3 ${p.tone === 'good' ? 'bg-emerald-50/70 dark:bg-emerald-500/[0.07]' : p.tone === 'warn' ? 'bg-amber-50/70 dark:bg-amber-500/[0.07]' : 'bg-slate-50 dark:bg-white/[0.03]'}`}>
+                <span className="text-xl leading-none">{p.emoji}</span>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-slate-900 dark:text-white">{p.title}</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{p.detail}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        {pat.weekdays.some(w => w.pct !== null) && (
+          <>
+            <p className="mb-1 mt-4 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Done by weekday</p>
+            <div className="h-32 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={pat.weekdays.map(w => ({ ...w, pct: w.pct ?? 0 }))} margin={{ top: 4, right: 0, left: -28, bottom: 0 }}>
+                  <XAxis dataKey="day" tickLine={false} axisLine={false} tick={{ fill: axisColor, fontSize: 11 }} />
+                  <YAxis domain={[0, 100]} ticks={[0, 50, 100]} tickLine={false} axisLine={false} tick={{ fill: axisColor, fontSize: 11 }} />
+                  <Tooltip cursor={{ fill: 'transparent' }} contentStyle={tooltipStyle} itemStyle={{ color: '#fff' }} formatter={(v: number) => [`${v}%`, 'Done']} />
+                  <Bar dataKey="pct" radius={[6, 6, 0, 0]} maxBarSize={26}>
+                    {pat.weekdays.map((w, i) => { const top = Math.max(...pat.weekdays.map(x => x.pct ?? 0)); return <Cell key={i} fill={w.pct === top && top > 0 ? '#10b981' : (isDark ? '#3730a3' : '#c7d2fe')} />; })}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </>
+        )}
+      </div>
 
       <div className="grid gap-5 sm:grid-cols-2">
         <div className="surface p-5">

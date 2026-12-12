@@ -13,6 +13,8 @@ import ImportDialog from './ImportDialog';
 import type { SyncStatus } from '../services/syncService';
 import { formatFrequency } from '../constants';
 import CategoryManager from './CategoryManager';
+import { BackupSheet, DeleteAccountSheet } from './DataSheets';
+import { DatabaseBackup } from 'lucide-react';
 
 // Only admins ever open this, so it loads on demand.
 const AdminScreen = lazy(() => import('./AdminScreen'));
@@ -31,7 +33,8 @@ interface SettingsScreenProps {
   onTestReminder: () => void;
   onDigestChanged?: () => void;
   onCategoriesChanged: () => void;
-  onDeleteAccount: () => void;
+  onDeleteAccount: () => Promise<void>;
+  onDataRestored: () => void;
   syncStatus: SyncStatus;
 }
 
@@ -53,7 +56,9 @@ const timesLabel = (n: number) => (n === 1 ? 'Once a day' : n === 2 ? 'Twice a d
 // "1 tablet, morning dose (twice a day)" -> "1 tablet": the chips already say when and how often.
 const shortNote = (d = '') => d.replace(/\(?\b(once|twice|thrice|\d+ times) a day\)?/gi, '').replace(/\b(morning|afternoon|evening|night) dose\b/gi, '').replace(/\s*,\s*(,\s*)*/g, ', ').replace(/^[\s,]+|[\s,]+$/g, '');
 
-const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, themeMode, darkMode, onChangeTheme, onProfileChanged, onLogout, onOpenEditor, notificationsOn, onToggleNotifications, onTestReminder, onDigestChanged, onCategoriesChanged, onDeleteAccount, syncStatus }) => {
+const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, themeMode, darkMode, onChangeTheme, onProfileChanged, onLogout, onOpenEditor, notificationsOn, onToggleNotifications, onTestReminder, onDigestChanged, onCategoriesChanged, onDeleteAccount, onDataRestored, syncStatus }) => {
+  const [showBackup, setShowBackup] = useState(false);
+  const [showDelete, setShowDelete] = useState(false);
   const [timeSheet, setTimeSheet] = useState<{ dose: Habit; siblings: number } | null>(null);
   const [itemSheet, setItemSheet] = useState<Habit[] | null>(null);
   const [catSheet, setCatSheet] = useState<{ name: string; count: number } | null>(null);
@@ -90,7 +95,6 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, themeMode
     : permission === 'denied' ? 'Notifications are blocked in browser settings; reminders show inside the app.'
     : 'Reminders fire at each habit\'s time while the app is open or in the background.';
 
-  const handleDeleteAccount = onDeleteAccount;
   const sync = {
     idle: { icon: Cloud, text: 'Synced to your account', cls: 'text-slate-400' },
     saved: { icon: Cloud, text: 'All changes saved to your account', cls: 'text-emerald-600 dark:text-emerald-400' },
@@ -283,7 +287,12 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, themeMode
           <button onClick={onLogout} className="flex w-full items-center gap-3 p-4 text-left text-sm font-semibold text-slate-700 transition hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-white/[0.03]">
             <LogOut size={18} className="text-slate-400" /> Log out
           </button>
-          <button onClick={handleDeleteAccount} className="flex w-full items-center gap-3 p-4 text-left text-sm font-semibold text-red-600 transition hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-500/5">
+          <button onClick={() => setShowBackup(true)} className="flex w-full items-center gap-3 p-4 text-left transition hover:bg-slate-50 dark:hover:bg-white/[0.03]">
+            <DatabaseBackup size={18} className="text-sky-500" />
+            <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-slate-700 dark:text-slate-200">Back up & restore</span><span className="block text-xs text-slate-400">Download all your data as a file, or bring a backup back</span></span>
+            <ChevronRight size={18} className="text-slate-400" />
+          </button>
+          <button onClick={() => setShowDelete(true)} className="flex w-full items-center gap-3 p-4 text-left text-sm font-semibold text-red-600 transition hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-500/5">
             <UserX size={18} /> Delete account
           </button>
         </div>
@@ -295,6 +304,8 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ user, habits, themeMode
       {showCatManager && <CategoryManager onClose={() => { setShowCatManager(false); onCategoriesChanged(); }} />}
       {showProfile && <ProfileSheet user={user} onClose={() => setShowProfile(false)} onChanged={onProfileChanged} />}
       {showAdmin && <Suspense fallback={null}><AdminScreen currentUserId={user.id} onClose={() => { setShowAdmin(false); if (window.location.pathname === '/admin') window.history.replaceState(null, '', '/'); }} /></Suspense>}
+      {showBackup && <BackupSheet user={user} onClose={() => setShowBackup(false)} onRestored={onDataRestored} />}
+      {showDelete && <DeleteAccountSheet user={user} onClose={() => setShowDelete(false)} onConfirm={onDeleteAccount} />}
       {showImport && <ImportDialog onClose={() => setShowImport(false)} onImported={onCategoriesChanged} />}
     </div>
   );

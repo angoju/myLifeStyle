@@ -116,47 +116,58 @@ export const saveHabits = (habits: Habit[]) => {
   try { safeSet(getUserKey('habits'), JSON.stringify(habits)); } catch (e) {}
 };
 
-export const getLogs = (): DailyLog[] => {
+// Water, steps and mood are stored as one log per day with a "tk:" habit id, so they sync
+// (and merge across devices) like habit logs. Habit screens never see them.
+export const TRACKER_PREFIX = 'tk:';
+export type TrackerKind = 'water' | 'steps' | 'mood';
+const isTrackerLog = (l: DailyLog) => typeof l.habitId === 'string' && l.habitId.startsWith(TRACKER_PREFIX);
+
+const getRawLogs = (): DailyLog[] => {
   try {
     const stored = safeGet(getUserKey('logs'));
     return stored ? JSON.parse(stored) : [];
   } catch (e) { return []; }
 };
+const saveRawLogs = (logs: DailyLog[]) => {
+  try { safeSet(getUserKey('logs'), JSON.stringify(logs)); } catch (e) {}
+};
+
+export const getLogs = (): DailyLog[] => getRawLogs().filter(l => !isTrackerLog(l));
 
 export const saveLog = (log: DailyLog) => {
-  try {
-    const logs = getLogs();
-    let updatedLogs = [];
-    if (log.id) {
-        updatedLogs = [...logs, log];
-    } else {
-        updatedLogs = logs.filter(l => !(l.habitId === log.habitId && l.date === log.date));
-        updatedLogs.push(log);
-    }
-    safeSet(getUserKey('logs'), JSON.stringify(updatedLogs));
-  } catch (e) {}
+  const logs = getRawLogs();
+  const updatedLogs = log.id ? [...logs, log] : logs.filter(l => !(l.habitId === log.habitId && l.date === log.date));
+  if (!log.id) updatedLogs.push(log);
+  saveRawLogs(updatedLogs);
 };
 
 export const updateLogValue = (logId: string, newValue: number) => {
-  try {
-    const logs = getLogs();
-    const index = logs.findIndex(l => l.id === logId);
-    if (index !== -1) {
-      logs[index].value = newValue;
-      safeSet(getUserKey('logs'), JSON.stringify(logs));
-    }
-  } catch (e) {}
+  const logs = getRawLogs();
+  const index = logs.findIndex(l => l.id === logId);
+  if (index !== -1) {
+    logs[index].value = newValue;
+    saveRawLogs(logs);
+  }
 };
 
 export const deleteLog = (habitId: string, date: string, logId?: string) => {
-  try {
-    const logs = getLogs();
-    let filtered;
-    if (logId) filtered = logs.filter(l => l.id !== logId);
-    else filtered = logs.filter(l => !(l.habitId === habitId && l.date === date));
-    safeSet(getUserKey('logs'), JSON.stringify(filtered));
-  } catch (e) {}
+  const logs = getRawLogs();
+  saveRawLogs(logId ? logs.filter(l => l.id !== logId) : logs.filter(l => !(l.habitId === habitId && l.date === date)));
 };
+
+// date -> value for one tracker.
+export const getTrackerValues = (kind: TrackerKind): Record<string, number> => {
+  const out: Record<string, number> = {};
+  getRawLogs().forEach(l => { if (l.habitId === TRACKER_PREFIX + kind) out[l.date] = l.value || 0; });
+  return out;
+};
+
+export const setTrackerValue = (kind: TrackerKind, date: string, value: number) => {
+  saveLog({ date, habitId: TRACKER_PREFIX + kind, status: HabitStatus.COMPLETED, timestamp: Date.now(), value: Math.max(0, Math.round(value)) });
+};
+
+export const DEFAULT_TRACKER_GOALS = { water: 8, steps: 8000 };
+export const getTrackerGoals = () => ({ ...DEFAULT_TRACKER_GOALS, ...(getSettings().trackerGoals || {}) });
 
 export const getTodayLogs = (): DailyLog[] => {
   const today = getLocalDate();
