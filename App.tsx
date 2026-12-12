@@ -27,6 +27,7 @@ import { SharedList, fetchShared, readSharedCache, upsertSharedTodo, deleteShare
 import ShareListSheet from './components/ShareListSheet';
 import { HomeTodoCard } from './components/TodoRow';
 import TrackersCard from './components/TrackersCard';
+import HomeQuickTiles, { QuickTile } from './components/HomeQuickTiles';
 import { deleteAllMyPhotos } from './services/backupService';
 import { getTrackerValues, getTrackerGoals } from './services/storageService';
 import { AchievementInput, computeAchievements, weekStartOf } from './services/insightsService';
@@ -658,6 +659,7 @@ export default function App() {
   // Water/steps/mood, achievements and the weekly review all read from this.
   const [trackerVersion, setTrackerVersion] = useState(0);
   const [showReview, setShowReview] = useState(false);
+  const [quickTile, setQuickTile] = useState<QuickTile | null>(null);
   const achInput = React.useMemo<AchievementInput>(() => ({
     habits, logs: allLogs, todos: allTodos, today,
     water: currentUser ? getTrackerValues('water') : {}, steps: currentUser ? getTrackerValues('steps') : {}, mood: currentUser ? getTrackerValues('mood') : {},
@@ -899,28 +901,23 @@ export default function App() {
               {/* Inside a habit category, show only that category's habits. */}
               {!currentCategory && <HomeTodoCard todos={allTodos} onOpenPage={openTodoPage} onToggle={toggleTodo} onOpen={t => setTodoEditing(t)} onDelete={swipeDeleteTodo}
                 onQuickAdd={text => quickAddTodo(text, { dueDate: todayStr() })} />}
+              {!currentCategory && (
+                <HomeQuickTiles today={today} open={quickTile} reviewLabel={new Date().getDay() === 1 ? 'Last week' : 'Review'}
+                  onTap={t => { if (t === 'review') { setShowReview(true); return; } setQuickTile(q => (q === t ? null : t)); }} />
+              )}
+              {!currentCategory && quickTile && quickTile !== 'review' && (
+                <TrackersCard today={today} showAll onClose={() => setQuickTile(null)} onChange={() => setTrackerVersion(v => v + 1)} />
+              )}
               {!currentCategory && (() => {
-                const wd = new Date().getDay();
                 const plan = getSettings().weekPlans?.[weekStartOf(today)];
                 const focusHabits = (plan?.focus || []).map(id => habits.find(h => h.id === id)).filter((h): h is Habit => !!h);
-                if (!(wd === 0 || wd === 6 || wd === 1) && !focusHabits.length) return null;
+                if (!focusHabits.length) return null;
                 return (
-                  <button onClick={() => setShowReview(true)} className="surface flex w-full items-center gap-3 p-3.5 text-left transition active:scale-[0.99]">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500 to-fuchsia-500 text-lg text-white">🗓️</div>
-                    <div className="min-w-0 flex-1">
-                      {focusHabits.length ? (<>
-                        <p className="text-[11px] font-semibold uppercase tracking-wider text-violet-600 dark:text-violet-300">This week's focus</p>
-                        <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{focusHabits.map(h => h.title).join(' · ')}</p>
-                      </>) : (<>
-                        <p className="text-sm font-semibold text-slate-900 dark:text-white">{wd === 1 ? 'Last week in review' : 'Your week in review'}</p>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">See how it went and plan next week</p>
-                      </>)}
-                    </div>
-                    <span className="text-xs font-bold text-violet-600 dark:text-violet-300">Review</span>
+                  <button onClick={() => setShowReview(true)} className="w-full truncate rounded-xl bg-violet-50 px-3 py-2 text-left text-xs font-semibold text-violet-700 dark:bg-violet-500/10 dark:text-violet-300">
+                    🎯 This week's focus: {focusHabits.map(h => h.title).join(' · ')}
                   </button>
                 );
               })()}
-              {!currentCategory && <TrackersCard today={today} onChange={() => setTrackerVersion(v => v + 1)} />}
               {activeHabits.length > 0 ? (
                 <>
                     {nextHabit && (
