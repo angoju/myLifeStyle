@@ -38,7 +38,7 @@ const HomeQuickTiles: React.FC<Props> = ({ today, todos, open, onTap, reviewLabe
         {tiles.map(({ id, Icon, label, value, sub, alert, fill, badge, icon, bar, glow, ring }, i) => (
           <button key={id} onClick={() => onTap(id)} aria-pressed={open === id} aria-label={`${label}: ${value}`}
             style={{ animationDelay: `${i * 70}ms` }}
-            className={`tile-in tile-shine group relative flex flex-col items-center overflow-hidden rounded-2xl border bg-gradient-to-br px-1.5 pb-3.5 pt-4 text-slate-900 shadow-md dark:text-white ring-offset-2 ring-offset-white transition duration-200 hover:-translate-y-0.5 active:scale-95 dark:ring-offset-card ${badge} ${open === id ? `ring-2 ${ring}` : ''}`}>
+            className={`tile-in group relative flex flex-col items-center overflow-hidden rounded-2xl border bg-gradient-to-br px-1.5 pb-3.5 pt-4 text-slate-900 shadow-md dark:text-white ring-offset-2 ring-offset-white transition duration-200 hover:-translate-y-0.5 active:scale-95 dark:ring-offset-card ${badge} ${open === id ? `ring-2 ${ring}` : ''}`}>
             <span aria-hidden className={`pointer-events-none absolute -right-5 -top-5 h-16 w-16 rounded-full blur-xl ${glow}`} />
             <span aria-hidden className="pointer-events-none absolute -bottom-8 -left-6 h-20 w-20 rounded-full border-[10px] border-white/50 dark:border-white/[0.04]" />
             <span className="tile-float relative flex h-12 items-center justify-center" style={{ animationDelay: `${i * 0.6}s` }}>
