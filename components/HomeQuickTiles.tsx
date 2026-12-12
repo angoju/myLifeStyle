@@ -3,7 +3,7 @@ import { CalendarDays, Droplet, ListTodo, LucideIcon } from 'lucide-react';
 import { getTrackerValues, getTrackerGoals } from '../services/storageService';
 import { Todo } from '../types';
 
-// "Daily summary" card on Today: three tiles for to-dos, water and the weekly review.
+// Today: three open tiles for to-dos, water and the weekly review.
 // To-do opens the to-do page, Week opens the weekly review, Water opens the water panel below.
 
 export type QuickTile = 'todo' | 'water' | 'review';
@@ -34,10 +34,7 @@ const HomeQuickTiles: React.FC<Props> = ({ today, todos, open, onTap, reviewLabe
   ];
 
   return (
-    <section className="surface px-4 pb-4 pt-4">
-      <h2 className="text-[15px] font-bold leading-tight text-slate-900 dark:text-white">Daily summary</h2>
-      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Today's metrics</p>
-      <div className="mt-3.5 grid grid-cols-3 gap-2.5">
+    <div className="grid grid-cols-3 gap-3" role="group" aria-label="Today at a glance">
         {tiles.map(({ id, Icon, label, value, sub, alert, fill, badge, icon, bar, glow, ring }, i) => (
           <button key={id} onClick={() => onTap(id)} aria-pressed={open === id} aria-label={`${label}: ${value}`}
             style={{ animationDelay: `${i * 70}ms` }}
@@ -58,8 +55,7 @@ const HomeQuickTiles: React.FC<Props> = ({ today, todos, open, onTap, reviewLabe
             {sub && <span className="relative mt-1.5 max-w-full truncate rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold leading-none text-rose-600 dark:bg-rose-500/15 dark:text-rose-300">{sub}</span>}
           </button>
         ))}
-      </div>
-    </section>
+    </div>
   );
 };
 
