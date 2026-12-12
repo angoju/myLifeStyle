@@ -98,17 +98,78 @@ const TodoScreen: React.FC<Props> = ({ todos, lists, addSignal, onBack, onToggle
     setDraft('');
   };
 
-  const listen = () => {
-    if (!SpeechRecognitionCtor) return;
+  // ---- Voice add ----
+  const [voiceLang, setVoiceLang] = useState(() => localStorage.getItem('lc_voice_lang') || 'en-IN');
+  const [voiceNote, setVoiceNote] = useState<string | null>(null);
+  const [interim, setInterim] = useState('');
+  const recRef = useRef<any>(null);
+  const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const standalone = window.matchMedia?.('(display-mode: standalone)').matches || (navigator as any).standalone === true;
+  const keyboardTip = isIOS ? 'Tap the box, then the 🎤 on your keyboard to speak instead.' : 'Tap the box, then the 🎤 on your keyboard (Gboard) to speak instead.';
+  const say = (msg: string) => { setVoiceNote(msg); window.clearTimeout((say as any).t); (say as any).t = window.setTimeout(() => setVoiceNote(null), 9000); };
+  const toggleLang = () => { const next = voiceLang === 'te-IN' ? 'en-IN' : 'te-IN'; setVoiceLang(next); localStorage.setItem('lc_voice_lang', next); };
+
+  const listen = async () => {
+    if (listening) { recRef.current?.stop(); return; }
+    setVoiceNote(null);
+    if (!SpeechRecognitionCtor) { say(`Voice input isn't supported in this browser. ${keyboardTip}`); inputRef.current?.focus(); return; }
+    if (!window.isSecureContext) { say('Voice input needs the https:// site.'); return; }
+    // Ask for the microphone first, so the permission prompt shows and a "blocked" state is clear.
+    if (navigator.mediaDevices?.getUserMedia) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        stream.getTracks().forEach(t => t.stop());
+      } catch (e: any) {
+        const blocked = e?.name === 'NotAllowedError' || e?.name === 'SecurityError';
+        say(blocked
+          ? (isIOS ? 'Microphone is blocked. Allow it in Settings → Safari → Microphone (or aA → Website Settings), then try again.' : 'Microphone is blocked. Tap the 🔒 next to the address → Permissions → Microphone → Allow, then try again.')
+          : `Couldn't open the microphone (${e?.name || 'error'}). ${keyboardTip}`);
+        return;
+      }
+    }
     const rec = new SpeechRecognitionCtor();
-    rec.lang = navigator.language || 'en-IN';
-    rec.interimResults = false;
-    rec.onresult = (e: any) => { const text = e.results?.[0]?.[0]?.transcript || ''; setDraft(d => (d ? `${d} ${text}` : text)); inputRef.current?.focus(); };
-    rec.onend = () => setListening(false);
-    rec.onerror = () => setListening(false);
-    setListening(true);
-    try { rec.start(); } catch { setListening(false); }
+    recRef.current = rec;
+    rec.lang = voiceLang;
+    rec.interimResults = true;
+    rec.continuous = false;
+    rec.maxAlternatives = 1;
+    let heard = '';
+    let failed = false;
+    rec.onresult = (e: any) => {
+      let finalText = '', live = '';
+      for (let i = 0; i < e.results.length; i++) {
+        const r = e.results[i];
+        if (r.isFinal) finalText += r[0].transcript; else live += r[0].transcript;
+      }
+      if (finalText) heard = finalText.trim();
+      setInterim((heard ? heard + ' ' : '') + live);
+    };
+    rec.onerror = (e: any) => {
+      failed = true;
+      const code = e?.error || '';
+      if (code === 'not-allowed' || code === 'service-not-allowed') {
+        say(isIOS && standalone
+          ? `iPhone doesn't allow voice input inside the home-screen app. Open the1243.com in Safari to use 🎤, or: ${keyboardTip}`
+          : `Voice input was blocked by the browser. ${keyboardTip}`);
+      } else if (code === 'no-speech') say("Didn't hear anything. Tap 🎤 and speak right away.");
+      else if (code === 'audio-capture') say(`No microphone found. ${keyboardTip}`);
+      else if (code === 'network') say(`Voice input needs internet. ${keyboardTip}`);
+      else if (code === 'language-not-supported') say(`${voiceLang === 'te-IN' ? 'Telugu' : 'This language'} isn't available here. Switch to EN and try again.`);
+      else if (code !== 'aborted') say(`Voice input failed (${code || 'unknown'}). ${keyboardTip}`);
+    };
+    rec.onend = () => {
+      window.clearTimeout(stopTimer);
+      setListening(false);
+      setInterim('');
+      recRef.current = null;
+      if (heard) { setDraft(d => (d.trim() ? `${d.trim()} ${heard}` : heard)); inputRef.current?.focus(); }
+      else if (!failed) say("Didn't catch that. Tap 🎤 and try again.");
+    };
+    const stopTimer = window.setTimeout(() => { try { rec.stop(); } catch { /* already stopped */ } }, 15000);
+    try { rec.start(); setListening(true); }
+    catch (e: any) { window.clearTimeout(stopTimer); setListening(false); say(`Couldn't start voice input. ${keyboardTip}`); }
   };
+  useEffect(() => () => { try { recRef.current?.abort(); } catch { /* ignore */ } }, []);
 
   const activeList = filter.kind === 'list' ? filter.name : null;
   const chipCls = (on: boolean) => `inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition active:scale-95 ${on ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 dark:bg-white/[0.04] dark:text-slate-300 dark:ring-white/10'}`;
@@ -172,15 +233,22 @@ const TodoScreen: React.FC<Props> = ({ todos, lists, addSignal, onBack, onToggle
           <div className="surface p-2">
             <div className="flex items-center gap-2">
               <Sparkles size={17} className="ml-2 shrink-0 text-primary dark:text-primary-400" />
-              <input ref={inputRef} value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') submit(); }}
-                placeholder={listening ? 'Listening…' : 'Add a task… try "Call amma 6pm"'} aria-label="Add a task"
+              <input ref={inputRef} value={listening ? interim || draft : draft} readOnly={listening} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') submit(); }}
+                placeholder={listening ? 'Listening… speak now' : 'Add a task… try "Call amma 6pm"'} aria-label="Add a task"
                 className="min-w-0 flex-1 bg-transparent py-2 text-sm font-medium text-slate-900 outline-none placeholder:text-slate-400 dark:text-white" />
-              {SpeechRecognitionCtor && (
-                <button onClick={listen} aria-label="Add by voice" className={`icon-btn ${listening ? '!bg-rose-50 !text-rose-500 animate-pulse dark:!bg-rose-500/15' : ''}`}><Mic size={18} /></button>
-              )}
+              <button onClick={toggleLang} aria-label={`Voice language: ${voiceLang === 'te-IN' ? 'Telugu' : 'English'}. Tap to switch.`}
+                className="rounded-lg px-1.5 py-1 text-[10px] font-bold text-slate-400 ring-1 ring-slate-200 hover:text-primary dark:ring-white/10">{voiceLang === 'te-IN' ? 'తె' : 'EN'}</button>
+              <button onClick={listen} aria-label={listening ? 'Stop listening' : 'Add by voice'} aria-pressed={listening}
+                className={`icon-btn ${listening ? '!bg-rose-500 !text-white animate-pulse' : ''}`}><Mic size={18} /></button>
               <button onClick={submit} disabled={!draft.trim()} aria-label="Add task" className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-white transition active:scale-90 disabled:opacity-40"><Plus size={20} strokeWidth={2.5} /></button>
             </div>
-            {preview && (preview.dueDate || preview.time || preview.repeat || preview.priority || preview.list || preview.starred) && (
+            {voiceNote && (
+              <p role="alert" className="mx-2 mt-1.5 mb-1 flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
+                <Mic size={13} className="mt-0.5 shrink-0" /><span className="flex-1">{voiceNote}</span>
+                <button onClick={() => setVoiceNote(null)} aria-label="Dismiss" className="shrink-0 opacity-60 hover:opacity-100"><X size={13} /></button>
+              </p>
+            )}
+            {preview && !listening && (preview.dueDate || preview.time || preview.repeat || preview.priority || preview.list || preview.starred) && (
               <div className="flex flex-wrap gap-1.5 px-2 pt-1.5 pb-1 text-[11px] font-semibold">
                 {preview.dueDate && <span className="inline-flex items-center gap-1 rounded-md bg-primary-50 px-2 py-0.5 text-primary dark:bg-primary/15 dark:text-primary-400"><CalendarDays size={11} />{friendlyDate(preview.dueDate, today)}</span>}
                 {preview.time && <span className="inline-flex items-center gap-1 rounded-md bg-primary-50 px-2 py-0.5 text-primary dark:bg-primary/15 dark:text-primary-400"><Clock size={11} />{friendlyTime(preview.time)} · reminder</span>}
