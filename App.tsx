@@ -50,7 +50,7 @@ const partOfDay = (time: string) => {
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [activeTab, setActiveTab] = useState<'home' | 'history' | 'dashboard' | 'settings'>('home');
+  const [activeTab, setActiveTab] = useState<'home' | 'history' | 'dashboard' | 'settings'>(() => (window.location.pathname === '/admin' ? 'settings' : 'home'));
   const [habits, setHabits] = useState<Habit[]>([]);
   const [logs, setLogs] = useState<DailyLog[]>([]);
   const [themeMode, setThemeMode] = useState<ThemeMode>('auto');
