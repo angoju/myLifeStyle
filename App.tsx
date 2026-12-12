@@ -823,7 +823,7 @@ export default function App() {
     setHabits(left); saveHabits(left); endSelect();
   };
   const pendingHabits = activeHabits.filter(h => !logs.some(l => l.habitId === h.id));
-  const nextHabit = pendingHabits.find(h => h.time >= `${String(hour).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`);
+  const nextHabit = pendingHabits.filter(h => !currentCategory || h.category === currentCategory).find(h => h.time >= `${String(hour).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`);
   const ringR = 34, ringC = 2 * Math.PI * ringR;
 
   const navItems = [
@@ -896,9 +896,10 @@ export default function App() {
       <main className="flex-1 px-4 sm:px-6 py-6 overflow-y-auto w-full max-w-2xl mx-auto pb-32">
         {activeTab === 'home' && (
            <div className="space-y-4 h-full">
-              <HomeTodoCard todos={allTodos} onOpenPage={openTodoPage} onToggle={toggleTodo} onOpen={t => setTodoEditing(t)} onDelete={swipeDeleteTodo}
-                onQuickAdd={text => quickAddTodo(text, { dueDate: todayStr() })} />
-              {(() => {
+              {/* Inside a habit category, show only that category's habits. */}
+              {!currentCategory && <HomeTodoCard todos={allTodos} onOpenPage={openTodoPage} onToggle={toggleTodo} onOpen={t => setTodoEditing(t)} onDelete={swipeDeleteTodo}
+                onQuickAdd={text => quickAddTodo(text, { dueDate: todayStr() })} />}
+              {!currentCategory && (() => {
                 const wd = new Date().getDay();
                 const plan = getSettings().weekPlans?.[weekStartOf(today)];
                 const focusHabits = (plan?.focus || []).map(id => habits.find(h => h.id === id)).filter((h): h is Habit => !!h);
@@ -919,7 +920,7 @@ export default function App() {
                   </button>
                 );
               })()}
-              <TrackersCard today={today} onChange={() => setTrackerVersion(v => v + 1)} />
+              {!currentCategory && <TrackersCard today={today} onChange={() => setTrackerVersion(v => v + 1)} />}
               {activeHabits.length > 0 ? (
                 <>
                     {nextHabit && (
