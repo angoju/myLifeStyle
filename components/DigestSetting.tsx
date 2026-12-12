@@ -30,7 +30,7 @@ const DigestSetting: React.FC<{ onChanged?: () => void }> = ({ onChanged }) => {
             <div className="flex items-center gap-3">
               <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${r.kind === 'morning' ? 'bg-amber-50 text-amber-500 dark:bg-amber-500/10' : 'bg-indigo-50 text-indigo-500 dark:bg-indigo-500/10'}`}>{r.icon}</div>
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">{r.title}{on ? ` · ${friendlyTime(at)}` : ''}</p>
+                <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">{r.title}</p>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">{r.note}</p>
               </div>
               <button type="button" role="switch" aria-checked={on} aria-label={r.title} onClick={() => update({ [r.kind]: !on } as Partial<DigestSettings>)}
