@@ -49,6 +49,7 @@ const TrackersCard: React.FC<Props> = ({ today, onChange, showAll, onClose }) =>
     const s = getSettings();
     saveSettings({ ...s, trackerGoals: { ...(s.trackerGoals || {}), ...patch } });
     bump(n => n + 1);
+    onChange?.();
   };
   const toggleShown = (k: 'water' | 'steps' | 'mood') => {
     const s = getSettings();
