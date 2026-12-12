@@ -65,6 +65,8 @@
       /* iPhone Safari gives time/date inputs a fixed native width that overflows the form. */
       input[type="time"], input[type="date"] { -webkit-appearance: none; appearance: none; display: block; min-width: 0; max-width: 100%; width: 100%; box-sizing: border-box; }
       input[type="time"]::-webkit-date-and-time-value, input[type="date"]::-webkit-date-and-time-value { text-align: left; margin: 0; }
+      /* Invisible native picker over our own date/time box (to-do editor). 16px stops iPhone zooming in. */
+      .picker-overlay { height: 100% !important; min-height: 100%; font-size: 16px; -webkit-appearance: none; appearance: none; }
 
       /* Done animation for the routine list */
       @keyframes done-pop { 0% { transform: scale(.55); } 55% { transform: scale(1.18); } 80% { transform: scale(.95); } 100% { transform: scale(1); } }
