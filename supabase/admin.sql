@@ -59,9 +59,11 @@ begin
            coalesce(u.raw_app_meta_data->>'provider', 'email')::text,
            u.created_at, u.last_sign_in_at, u.email_confirmed_at, u.banned_until,
            exists (select 1 from public.app_admins a where a.user_id = u.id),
-           coalesce(jsonb_array_length(d.habits), 0),
-           coalesce(jsonb_array_length(d.logs), 0),
-           (select max(l->>'date') from jsonb_array_elements(coalesce(d.logs, '[]'::jsonb)) l),
+           -- Users write these columns themselves, so don't assume they are arrays.
+           case when jsonb_typeof(d.habits) = 'array' then jsonb_array_length(d.habits) else 0 end,
+           case when jsonb_typeof(d.logs) = 'array' then jsonb_array_length(d.logs) else 0 end,
+           (select max(l->>'date') from jsonb_array_elements(case when jsonb_typeof(d.logs) = 'array' then d.logs else '[]'::jsonb end) l
+             where jsonb_typeof(l) = 'object'),
            d.updated_at,
            (select count(*)::int from public.push_subscriptions s where s.user_id = u.id)
     from auth.users u
@@ -71,6 +73,8 @@ end;
 $$;
 
 -- Suspend (block sign-in and sign out everywhere) or restore an account.
+-- Ending their sessions stops token refresh, so an access token they already hold
+-- stops working when it expires (within the project's JWT expiry, 1 hour by default).
 create or replace function public.admin_set_suspended(p_user uuid, p_suspended boolean)
 returns void
 language plpgsql

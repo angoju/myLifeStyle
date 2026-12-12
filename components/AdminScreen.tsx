@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, RefreshCw, Search, Users, Activity, UserPlus, MailWarning, ShieldCheck, Ban, Trash2, ChevronDown, Smartphone, ListChecks, History, Loader2, AlertCircle, RotateCcw } from 'lucide-react';
 import { AdminUser, AdminAction, listUsers, recentActions, deleteUser, setSuspended, isSuspended } from '../services/adminService';
@@ -52,23 +52,39 @@ const AdminScreen: React.FC<AdminScreenProps> = ({ currentUserId, onClose }) => 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
 
+  // Only the newest load may update the list, so a slow refresh can't overwrite fresher data.
+  const loadSeq = useRef(0);
   const load = async () => {
+    const seq = ++loadSeq.current;
     setLoading(true); setError('');
     try {
       const [u, a] = await Promise.all([listUsers(), recentActions()]);
+      if (seq !== loadSeq.current) return;
       setUsers(u); setActions(a);
     } catch (e: any) {
-      setError(e?.message || 'Could not load users.');
+      if (seq === loadSeq.current) setError(e?.message || 'Could not load users.');
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   };
   useEffect(() => { load(); }, []);
+  // Behave like a modal: focus moves in, the app behind can't be reached, Escape closes.
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const root = document.getElementById('root');
+    const prevFocus = document.activeElement as HTMLElement | null;
+    root?.setAttribute('inert', '');
+    dialogRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeRef.current(); };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      root?.removeAttribute('inert');
+      prevFocus?.focus?.();
+    };
+  }, []);
 
   const now = Date.now();
   const stats = useMemo(() => {
@@ -93,11 +109,12 @@ const AdminScreen: React.FC<AdminScreenProps> = ({ currentUserId, onClose }) => 
   }, [users, query, filter]);
 
   const run = async (u: AdminUser, kind: 'delete' | 'suspend' | 'restore') => {
+    if (busyId) return;
     setBusyId(u.id); setError(''); setNotice('');
     try {
       if (kind === 'delete') await deleteUser(u.id);
       else await setSuspended(u.id, kind === 'suspend');
-      setNotice(kind === 'delete' ? `Deleted ${u.email}.` : kind === 'suspend' ? `Suspended ${u.email}. They are signed out and can't sign in.` : `Restored ${u.email}.`);
+      setNotice(kind === 'delete' ? `Deleted ${u.email}.` : kind === 'suspend' ? `Suspended ${u.email}. They can't sign in again, and any open app stops working within an hour.` : `Restored ${u.email}.`);
       setConfirmId(null);
       if (kind === 'delete') setOpenId(null);
       await load();
@@ -118,7 +135,7 @@ const AdminScreen: React.FC<AdminScreenProps> = ({ currentUserId, onClose }) => 
 
   // Portal to <body> so the page covers the whole screen even inside an animated (transformed) tab.
   return createPortal(
-    <div className="fixed inset-0 z-[80] overflow-y-auto bg-slate-50 animate-in fade-in dark:bg-dark" role="dialog" aria-label="Admin">
+    <div className="fixed inset-0 z-[80] overflow-y-auto bg-slate-50 animate-in fade-in dark:bg-dark" role="dialog" aria-modal="true" aria-label="Admin" ref={dialogRef} tabIndex={-1}>
       <div className="sticky top-0 z-10 border-b border-slate-200/70 bg-white/85 backdrop-blur-xl dark:border-white/[0.06] dark:bg-card/85">
         <div className="mx-auto flex max-w-2xl items-center gap-3 px-4 pb-3 pt-[max(env(safe-area-inset-top),12px)]">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-primary-600 to-secondary text-white"><ShieldCheck size={18} /></div>
@@ -126,7 +143,7 @@ const AdminScreen: React.FC<AdminScreenProps> = ({ currentUserId, onClose }) => 
             <h1 className="text-lg font-bold text-slate-900 dark:text-white">Admin</h1>
             <p className="text-xs text-slate-500 dark:text-slate-400">All Daily Coach accounts</p>
           </div>
-          <button onClick={load} aria-label="Refresh" className="icon-btn" disabled={loading}><RefreshCw size={18} className={loading ? 'animate-spin' : ''} /></button>
+          <button onClick={load} aria-label="Refresh" className="icon-btn" disabled={loading || busyId !== null}><RefreshCw size={18} className={loading ? 'animate-spin' : ''} /></button>
           <button onClick={onClose} aria-label="Close" className="icon-btn"><X size={20} /></button>
         </div>
       </div>
@@ -177,6 +194,7 @@ const AdminScreen: React.FC<AdminScreenProps> = ({ currentUserId, onClose }) => 
               const me = u.id === currentUserId;
               const suspended = isSuspended(u);
               const busy = busyId === u.id;
+              const locked = busyId !== null || loading; // one change at a time, and not mid-refresh
               return (
                 <div key={u.id}>
                   <button onClick={() => { setOpenId(open ? null : u.id); setConfirmId(null); }} aria-expanded={open}
@@ -224,18 +242,18 @@ const AdminScreen: React.FC<AdminScreenProps> = ({ currentUserId, onClose }) => 
                           <p className="mt-0.5 text-xs text-red-600/90 dark:text-red-300/80">Their account, {u.habits} habits and {u.logs} logs are removed for good. This can't be undone.</p>
                           <div className="mt-3 flex gap-2">
                             <button onClick={() => setConfirmId(null)} disabled={busy} className="flex-1 rounded-xl bg-white py-2.5 text-sm font-semibold text-slate-700 ring-1 ring-slate-200 dark:bg-card dark:text-slate-200 dark:ring-white/10">Cancel</button>
-                            <button onClick={() => run(u, 'delete')} disabled={busy} className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-red-600 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60">
+                            <button onClick={() => run(u, 'delete')} disabled={locked} className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-red-600 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60">
                               {busy ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />} Delete forever
                             </button>
                           </div>
                         </div>
                       ) : (
                         <div className="flex gap-2">
-                          <button onClick={() => run(u, suspended ? 'restore' : 'suspend')} disabled={busy}
+                          <button onClick={() => run(u, suspended ? 'restore' : 'suspend')} disabled={locked}
                             className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-white py-2.5 text-sm font-semibold text-slate-700 ring-1 ring-slate-200 transition hover:bg-slate-50 disabled:opacity-60 dark:bg-card dark:text-slate-200 dark:ring-white/10">
                             {busy ? <Loader2 size={14} className="animate-spin" /> : suspended ? <RotateCcw size={14} /> : <Ban size={14} />} {suspended ? 'Restore access' : 'Suspend'}
                           </button>
-                          <button onClick={() => setConfirmId(u.id)} disabled={busy}
+                          <button onClick={() => setConfirmId(u.id)} disabled={locked}
                             className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-white py-2.5 text-sm font-semibold text-red-600 ring-1 ring-red-200 transition hover:bg-red-50 disabled:opacity-60 dark:bg-card dark:text-red-400 dark:ring-red-500/30">
                             <Trash2 size={14} /> Delete user
                           </button>
