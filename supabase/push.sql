@@ -72,7 +72,8 @@ revoke all on function public.remove_push_subscription(text) from public, anon;
 grant execute on function public.save_push_subscription(text, text, text, text) to authenticated;
 grant execute on function public.remove_push_subscription(text) to authenticated;
 
--- Sender: every device with its owner's habits, settings, to-dos and the last 2 days of logs.
+-- Sender: every device with its owner's habits, settings, open to-dos (with a reminder, or due by
+-- tomorrow, for the daily summary) and the last 2 days of logs.
 -- Dropped first because the list of returned columns grew (to-dos were added in Dec 2026).
 drop function if exists public.push_jobs(text);
 create function public.push_jobs(p_token text)
@@ -91,8 +92,11 @@ begin
            coalesce((select jsonb_agg(l) from jsonb_array_elements(coalesce(d.logs, '[]'::jsonb)) l
                      where l->>'date' >= to_char(now() - interval '2 days', 'YYYY-MM-DD')), '[]'::jsonb),
            coalesce((select jsonb_agg(t) from jsonb_array_elements(coalesce(d.todos, '[]'::jsonb)) t
-                     where (t->>'remind')::boolean is true and coalesce((t->>'done')::boolean, false) = false
-                       and coalesce((t->>'deleted')::boolean, false) = false), '[]'::jsonb)
+                     where coalesce((t->>'done')::boolean, false) = false
+                       and coalesce((t->>'deleted')::boolean, false) = false
+                       and ((t->>'remind')::boolean is true                       -- reminders
+                            or (t->>'dueDate') <= to_char(now() + interval '1 day', 'YYYY-MM-DD'))), -- daily summary
+                    '[]'::jsonb)
     from public.push_subscriptions s
     left join public.user_data d on d.user_id = s.user_id;
 end;
