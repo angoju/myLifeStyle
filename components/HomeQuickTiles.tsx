@@ -45,15 +45,17 @@ const HomeQuickTiles: React.FC<Props> = ({ today, todos, open, onTap, reviewLabe
             <span aria-hidden className={`pointer-events-none absolute -right-5 -top-5 h-16 w-16 rounded-full blur-xl ${glow}`} />
             <span aria-hidden className="pointer-events-none absolute -bottom-8 -left-6 h-20 w-20 rounded-full border-[10px] border-white/10" />
             <span aria-hidden className="pointer-events-none absolute inset-0 rounded-2xl ring-1 ring-inset ring-white/20" />
-            <span className="tile-float relative flex h-12 w-12 items-center justify-center overflow-hidden rounded-[14px] bg-white/20 ring-1 ring-inset ring-white/30 backdrop-blur-sm" style={{ animationDelay: `${i * 0.6}s` }}>
-              {fill !== undefined && fill > 0 && (
-                <span aria-hidden className="water-fill absolute inset-x-0 bottom-0 bg-white/30" style={{ height: `${Math.round(fill * 100)}%` }} />
-              )}
-              <Icon size={23} strokeWidth={2} className="relative drop-shadow-sm" />
-              {alert && <span className="absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full bg-amber-300 ring-2 ring-white/80" />}
+            <span className="tile-float relative flex h-12 items-center justify-center" style={{ animationDelay: `${i * 0.6}s` }}>
+              <Icon size={36} strokeWidth={1.9} className="drop-shadow-[0_2px_6px_rgba(0,0,0,0.18)]" />
+              {alert && <span className="absolute -right-1.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-amber-300 ring-2 ring-white/80" />}
             </span>
             <span className="relative mt-3 text-[18px] font-extrabold leading-none tracking-tight tabular-nums drop-shadow-sm">{value}</span>
             <span className="relative mt-1.5 max-w-full truncate text-[11px] font-medium leading-none text-white/85">{label}</span>
+            {fill !== undefined && (
+              <span aria-hidden className="relative mt-2 h-1 w-3/5 overflow-hidden rounded-full bg-white/25">
+                <span className="water-bar block h-full rounded-full bg-white" style={{ width: `${Math.round(fill * 100)}%` }} />
+              </span>
+            )}
             {sub && <span className="relative mt-1.5 max-w-full truncate rounded-full bg-white/20 px-1.5 py-0.5 text-[10px] font-bold leading-none">{sub}</span>}
           </button>
         ))}
