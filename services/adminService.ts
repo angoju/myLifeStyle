@@ -40,3 +40,7 @@ export const deleteUser = (id: string) => call<void>('admin_delete_user', { p_us
 export const setSuspended = (id: string, suspended: boolean) => call<void>('admin_set_suspended', { p_user: id, p_suspended: suspended });
 
 export const isSuspended = (u: AdminUser) => Boolean(u.banned_until && Date.parse(u.banned_until) > Date.now());
+
+export interface ClientError { at: string; email: string | null; message: string; stack: string | null; url: string | null; version: string | null; agent: string | null }
+// Empty (not an error) until supabase/monitoring.sql has been run.
+export const recentErrors = () => call<ClientError[]>('admin_recent_errors').then(r => r ?? []).catch(() => [] as ClientError[]);

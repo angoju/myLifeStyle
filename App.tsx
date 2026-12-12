@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, Suspense, lazy } from 'react';
-import { BarChart3, Home, Settings, CalendarDays, Bell, Plus, X, Sparkles, Flame, Loader2, CheckCheck, Pill, ArrowLeft, Pencil, Trash2, ListChecks } from 'lucide-react';
+import { CloudOff, BarChart3, Home, Settings, CalendarDays, Bell, Plus, X, Sparkles, Flame, Loader2, CheckCheck, Pill, ArrowLeft, Pencil, Trash2, ListChecks } from 'lucide-react';
 import { Habit, DailyLog, HabitStatus, User, CategoryDef, ThemeMode, Todo } from './types';
 import { getHabits, saveHabits, getTodayLogs, getLogs, saveLog, deleteLog, updateLogValue, getSettings, saveSettings, setCurrentUserId, clearUserCache, getLocalDate, initCategories, getCategories, getCategoryKind, getHabitStreak, getOverallStreak, isMedicineHabit, getMedicineAdherence, getStreakFor, updateCategory, getCategoryIdByName, getTodos, getAllTodos, saveTodos, upsertTodo, deleteTodo, getTodoLists, saveTodoLists } from './services/storageService';
 import { completeTodo, parseQuickAdd, scheduleTodoReminders, clearTodoReminders, todayStr, friendlyTime, scheduleDigest, clearDigest } from './services/todoService';
@@ -9,7 +9,7 @@ import { scheduleReminders, clearReminders, showSystemNotification, requestNotif
 import { dayPartOf, greetingFor, quoteOfTheDay, DayPart, isNightNow } from './services/quotes';
 import { supabase } from './services/supabaseClient';
 import { toAppUser, signOut, deleteMyAccount } from './services/authService';
-import { startSync, stopSync, refreshFromCloud, scrubLegacyPasswords, onSyncStatus, SyncStatus } from './services/syncService';
+import { startSync, stopSync, refreshFromCloud, scrubLegacyPasswords, onSyncStatus, SyncStatus, onLateSync } from './services/syncService';
 import { formatFrequency } from './constants';
 import HabitRow from './components/HabitRow';
 import HeaderScene from './components/HeaderScene';
@@ -18,7 +18,6 @@ import type { Sky } from './services/weatherService';
 import Celebration, { CelebrationKind } from './components/Celebration';
 import CategoryTiles, { CategorySummary } from './components/CategoryTiles';
 import AuthScreen from './components/AuthScreen';
-import SettingsScreen from './components/SettingsScreen';
 import HabitEditor from './components/HabitEditor';
 import TodoEditor from './components/TodoEditor';
 import FocusTimer from './components/FocusTimer';
@@ -39,6 +38,7 @@ const generateId = () => Math.random().toString(36).substr(2, 9);
 const Dashboard = lazy(() => import('./components/Dashboard'));
 const HistoryScreen = lazy(() => import('./components/HistoryScreen'));
 const TodoScreen = lazy(() => import('./components/TodoScreen'));
+const SettingsScreen = lazy(() => import('./components/SettingsScreen'));
 const TabLoading = () => <div className="flex justify-center py-20"><Loader2 className="animate-spin text-primary" size={24} /></div>;
 
 // Habits that share a time go into one tile, in time order.
@@ -119,6 +119,12 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [recovering, setRecovering] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
+  const [online, setOnline] = useState(() => navigator.onLine);
+  useEffect(() => {
+    const up = () => setOnline(true), down = () => setOnline(false);
+    window.addEventListener('online', up); window.addEventListener('offline', down);
+    return () => { window.removeEventListener('online', up); window.removeEventListener('offline', down); };
+  }, []);
 
   const resetState = () => {
     setCurrentUser(null);
@@ -140,6 +146,7 @@ export default function App() {
     registerServiceWorker();
     scrubLegacyPasswords();
     onSyncStatus(setSyncStatus);
+    onLateSync(() => { if (activeId) loadUserData(); });
     if (!supabase) { setAuthReady(true); return; }
 
     let activeId: string | null = null;
@@ -290,7 +297,7 @@ export default function App() {
 
   // Quietly fetch the other tabs after start-up, so they open instantly (and work offline).
   useEffect(() => {
-    const t = window.setTimeout(() => { import('./components/Dashboard'); import('./components/HistoryScreen'); import('./components/TodoScreen'); }, 4000);
+    const t = window.setTimeout(() => { [import('./components/Dashboard'), import('./components/HistoryScreen'), import('./components/TodoScreen'), import('./components/SettingsScreen')].forEach(p => p.catch(() => {})); }, 4000);
     return () => window.clearTimeout(t);
   }, []);
 
@@ -765,6 +772,7 @@ export default function App() {
   if (todayMeds.length) headerChips.push({ key: 'meds', icon: <Pill size={13} className="text-rose-200" />, text: countLine(todayMeds, todayMeds.length === 1 ? 'medicine' : 'medicines', 'taken') });
   if (todayOther.length) headerChips.push({ key: 'other', icon: <CheckCheck size={13} className="text-emerald-200" />, text: countLine(todayOther, todayOther.length === 1 ? 'habit' : 'habits', 'done') });
   if (skippedToday > 0) headerChips.push({ key: 'skip', text: `${skippedToday} skipped` });
+  if (!online || syncStatus === 'offline') headerChips.unshift({ key: 'offline', icon: <CloudOff size={13} className="text-amber-200" />, text: 'Offline · changes sync later' });
   const ringLabel = todayMeds.length && !todayOther.length ? 'taken' : 'done';
   const doneAtOf = (h: Habit) => logs.filter(l => l.habitId === h.id && l.status === HabitStatus.COMPLETED).reduce((m, l) => Math.min(m, l.timestamp), Infinity);
   const statusOfHabit = (h: Habit) => {
@@ -1056,7 +1064,7 @@ export default function App() {
         )}
         {activeTab === 'dashboard' && <Suspense fallback={<TabLoading />}><Dashboard habits={habits} categories={categories} input={achInput} onOpenReview={() => setShowReview(true)} /></Suspense>}
         {activeTab === 'history' && <Suspense fallback={<TabLoading />}><HistoryScreen habits={habits} /></Suspense>}
-        {activeTab === 'settings' && (
+        {activeTab === 'settings' && (<Suspense fallback={<TabLoading />}>
             <SettingsScreen
                 user={currentUser} habits={habits} themeMode={themeMode} darkMode={darkMode} onChangeTheme={changeTheme} onProfileChanged={updateProfile} onLogout={handleLogout}
                 onDeleteAccount={handleDeleteAccount} onDataRestored={() => { loadUserData(); setTrackerVersion(v => v + 1); }} syncStatus={syncStatus}
@@ -1064,7 +1072,7 @@ export default function App() {
                 onCategoriesChanged={refreshHabits}
                 onOpenEditor={(habit) => { setEditingHabit(habit || {}); setIsEditorOpen(true); }}
             />
-        )}
+        </Suspense>)}
       </main>
 
       <nav className={`fixed bottom-0 inset-x-0 z-30 px-4 pb-[max(env(safe-area-inset-bottom),12px)] pointer-events-none transition-transform duration-300 ease-out ${navHidden ? 'translate-y-[calc(100%+12px)]' : ''}`}>

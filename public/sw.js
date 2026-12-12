@@ -3,10 +3,10 @@
 // It also keeps a copy of the app on the device, so it opens instantly even on a slow
 // connection: the page itself is fetched fresh when the network answers within a few
 // seconds, otherwise the saved copy is shown and refreshed in the background.
-const CACHE = 'daily-coach-v1';
+const CACHE = 'daily-coach-v2';
 const SHELL = ['/', '/manifest.webmanifest', '/icon-192.png', '/icon.svg'];
 // Third-party files the page needs to look right (styles, font). Never the database.
-const CDN_HOSTS = ['cdn.tailwindcss.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
+const CDN_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 const PAGE_TIMEOUT_MS = 3500;
 
 self.addEventListener('install', event => {

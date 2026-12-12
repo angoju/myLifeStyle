@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, RefreshCw, Search, Users, Activity, UserPlus, MailWarning, ShieldCheck, Ban, Trash2, ChevronDown, Smartphone, ListChecks, History, Loader2, AlertCircle, RotateCcw } from 'lucide-react';
-import { AdminUser, AdminAction, listUsers, recentActions, deleteUser, setSuspended, isSuspended } from '../services/adminService';
+import { AdminUser, AdminAction, ClientError, recentErrors, listUsers, recentActions, deleteUser, setSuspended, isSuspended } from '../services/adminService';
 
 interface AdminScreenProps {
   currentUserId: string;
@@ -54,13 +54,15 @@ const AdminScreen: React.FC<AdminScreenProps> = ({ currentUserId, onClose }) => 
 
   // Only the newest load may update the list, so a slow refresh can't overwrite fresher data.
   const loadSeq = useRef(0);
+  const [errors, setErrors] = useState<ClientError[]>([]);
+  const [openErr, setOpenErr] = useState<number | null>(null);
   const load = async () => {
     const seq = ++loadSeq.current;
     setLoading(true); setError('');
     try {
-      const [u, a] = await Promise.all([listUsers(), recentActions()]);
+      const [u, a, er] = await Promise.all([listUsers(), recentActions(), recentErrors()]);
       if (seq !== loadSeq.current) return;
-      setUsers(u); setActions(a);
+      setUsers(u); setActions(a); setErrors(er);
     } catch (e: any) {
       if (seq === loadSeq.current) setError(e?.message || 'Could not load users.');
     } finally {
@@ -278,6 +280,24 @@ const AdminScreen: React.FC<AdminScreenProps> = ({ currentUserId, onClose }) => 
                   <span className="min-w-0 flex-1 truncate text-slate-700 dark:text-slate-200">{a.target_email}</span>
                   <span className="shrink-0 text-xs text-slate-400">{ago(ts(a.at))}</span>
                 </div>
+              ))}
+            </div>
+          </section>
+        )}
+        {users && (
+          <section>
+            <h2 className="section-title mb-2 px-1">App errors (last 100)</h2>
+            <div className="surface divide-y divide-slate-100 dark:divide-white/[0.06]">
+              {errors.length === 0 && <p className="p-4 text-sm text-slate-500 dark:text-slate-400">No errors reported. (Needs supabase/monitoring.sql.)</p>}
+              {errors.map((e, i) => (
+                <button key={i} onClick={() => setOpenErr(openErr === i ? null : i)} className="block w-full px-4 py-2.5 text-left text-sm">
+                  <div className="flex items-center gap-3">
+                    <span className="min-w-0 flex-1 truncate font-medium text-red-600 dark:text-red-400">{e.message}</span>
+                    <span className="shrink-0 text-xs text-slate-400">{ago(ts(e.at))}</span>
+                  </div>
+                  <p className="truncate text-xs text-slate-400">{[e.email, e.version, e.url].filter(Boolean).join(' · ')}</p>
+                  {openErr === i && <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-50 p-2 text-[10px] text-slate-600 dark:bg-white/[0.04] dark:text-slate-300">{[e.stack, e.agent].filter(Boolean).join('\n\n')}</pre>}
+                </button>
               ))}
             </div>
           </section>
