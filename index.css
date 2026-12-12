@@ -156,6 +156,6 @@ input[type="time"]::-webkit-date-and-time-value, input[type="date"]::-webkit-dat
 @keyframes tile-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
 @keyframes bar-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 .tile-in { animation: tile-in .45s cubic-bezier(.2,.8,.3,1) both; }
-.dark .tile-float { animation: tile-float 3.2s ease-in-out infinite; }
+.tile-float { animation: tile-float 3.2s ease-in-out infinite; }
 .water-bar { transform-origin: left; animation: bar-grow .9s .3s cubic-bezier(.2,.8,.3,1) both; transition: width .5s ease; }
 @media (prefers-reduced-motion: reduce) { .tile-in, .tile-float, .water-bar { animation: none; } }
