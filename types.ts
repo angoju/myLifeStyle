@@ -79,4 +79,35 @@ export interface AppSettings {
   themeMode?: ThemeMode;
   notifications: boolean;
   avatar?: string; // small square JPEG as a data URL, synced with the account
+  todoLists?: string[]; // the person's to-do lists, in their order
+}
+
+// --- To-do list (one-off and repeating tasks, separate from daily habits) ---
+export type TodoPriority = 'none' | 'low' | 'medium' | 'high';
+export type TodoRepeat = 'none' | 'daily' | 'weekdays' | 'weekly' | 'monthly' | 'yearly';
+
+export interface SubTask {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
+export interface Todo {
+  id: string;
+  title: string;
+  notes?: string;
+  list: string;
+  dueDate?: string;   // YYYY-MM-DD, local
+  time?: string;      // HH:MM, local
+  remind?: boolean;   // notify at dueDate + time
+  repeat?: TodoRepeat;
+  starred?: boolean;
+  priority?: TodoPriority;
+  subtasks?: SubTask[];
+  done: boolean;
+  doneAt?: number;
+  history?: string[]; // dates a repeating task was ticked off (most recent 366)
+  createdAt: number;
+  updatedAt: number;  // newest copy wins when two devices sync
+  deleted?: boolean;  // kept briefly so a delete syncs to other devices
 }

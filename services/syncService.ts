@@ -1,5 +1,5 @@
 import { supabase } from './supabaseClient';
-import { DailyLog, Habit, User } from '../types';
+import { DailyLog, Habit, Todo, User } from '../types';
 import { readUserBlob, writeUserBlob, setWriteListener, getUsers, UserDataKey } from './storageService';
 
 // Keeps each account's data in Supabase (table user_data, one row per user) and uses
@@ -44,15 +44,36 @@ export const mergeBlobs = (preferred: Blob, other: Blob): Blob => {
   ((preferred.habits as Habit[]) || []).forEach(h => habits.set(h.id, h));
   out.habits = [...habits.values()];
 
+  // To-dos: union by id, the most recently changed copy wins (deletes are kept as tombstones).
+  // Left alone when neither side has them, e.g. before the todos column exists in the cloud.
+  if (preferred.todos !== undefined || other.todos !== undefined) {
+    const todos = new Map<string, Todo>();
+    [...((other.todos as Todo[]) || []), ...((preferred.todos as Todo[]) || [])].forEach(t => {
+      const prev = todos.get(t.id);
+      if (!prev || (t.updatedAt || 0) >= (prev.updatedAt || 0)) todos.set(t.id, t);
+    });
+    out.todos = [...todos.values()];
+  }
+
   const migs = new Set<string>([...((other.migrations as string[]) || []), ...((preferred.migrations as string[]) || [])]);
   out.migrations = [...migs];
   return out;
 };
 
+// The todos column is added by supabase/todos.sql. Until that has been run, sync everything
+// else and keep to-dos on this device only.
+let todosColumn = true;
+const isMissingTodos = (e: { message?: string; code?: string } | null) => !!e && (e.code === '42703' || e.code === 'PGRST204' || /todos/.test(e.message || ''));
+
 const fetchRemote = async (uid: string): Promise<Blob | null> => {
-  const { data, error } = await supabase!.from('user_data')
-    .select('habits, logs, categories, settings, migrations')
+  const base = 'habits, logs, categories, settings, migrations';
+  let { data, error } = await supabase!.from('user_data')
+    .select(todosColumn ? `${base}, todos` : base)
     .eq('user_id', uid).maybeSingle();
+  if (error && todosColumn && isMissingTodos(error)) {
+    todosColumn = false;
+    ({ data, error } = await supabase!.from('user_data').select(base).eq('user_id', uid).maybeSingle());
+  }
   if (error) throw error;
   return data as Blob | null;
 };
@@ -62,7 +83,7 @@ export const pushNow = async (uid = activeUid): Promise<boolean> => {
   if (pushTimer) { window.clearTimeout(pushTimer); pushTimer = null; }
   const blob = readUserBlob(uid);
   setStatus('syncing');
-  const { error } = await supabase.from('user_data').upsert({
+  const row: Record<string, unknown> = {
     user_id: uid,
     habits: blob.habits ?? [],
     logs: blob.logs ?? [],
@@ -70,7 +91,14 @@ export const pushNow = async (uid = activeUid): Promise<boolean> => {
     settings: blob.settings ?? null,
     migrations: blob.migrations ?? [],
     updated_at: new Date().toISOString(),
-  });
+  };
+  if (todosColumn) row.todos = blob.todos ?? [];
+  let { error } = await supabase.from('user_data').upsert(row);
+  if (error && todosColumn && isMissingTodos(error)) {
+    todosColumn = false;
+    delete row.todos;
+    ({ error } = await supabase.from('user_data').upsert(row));
+  }
   if (error) {
     console.warn('Sync push failed:', error.message);
     setStatus(navigator.onLine ? 'error' : 'offline');
@@ -80,6 +108,8 @@ export const pushNow = async (uid = activeUid): Promise<boolean> => {
   setStatus('saved');
   return true;
 };
+
+const todosDiffer = (a: Blob, b: Blob) => JSON.stringify(a.todos ?? []) !== JSON.stringify(b.todos ?? []);
 
 const schedulePush = () => {
   if (!activeUid) return;
@@ -134,8 +164,11 @@ export const startSync = async (user: User): Promise<void> => {
     return;
   }
 
-  const merged = isDirty(user.id) ? mergeBlobs(local, remote) : mergeBlobs(remote, {});
+  // To-dos always merge with this device's copy (newest edit wins), so ones made before the
+  // cloud had a todos column are kept and uploaded once it does.
+  const merged = isDirty(user.id) ? mergeBlobs(local, remote) : mergeBlobs(remote, { todos: local.todos });
   writeUserBlob(user.id, merged);
+  if (todosColumn && todosDiffer(merged, remote)) setDirty(user.id, true);
   if (isDirty(user.id)) await pushNow(user.id);
   else setStatus('saved');
 };
@@ -146,8 +179,11 @@ export const refreshFromCloud = async (): Promise<boolean> => {
   try {
     const remote = await fetchRemote(activeUid);
     if (!remote) return false;
-    const before = JSON.stringify(readUserBlob(activeUid));
-    writeUserBlob(activeUid, mergeBlobs(remote, {}));
+    const local = readUserBlob(activeUid);
+    const before = JSON.stringify(local);
+    const merged = mergeBlobs(remote, { todos: local.todos });
+    writeUserBlob(activeUid, merged);
+    if (todosColumn && todosDiffer(merged, remote)) schedulePush();
     return JSON.stringify(readUserBlob(activeUid)) !== before;
   } catch {
     return false;

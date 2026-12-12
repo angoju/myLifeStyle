@@ -12,6 +12,9 @@ create table if not exists public.user_data (
   updated_at timestamptz not null default now()
 );
 
+-- To-do list (added Dec 2026).
+alter table public.user_data add column if not exists todos jsonb not null default '[]'::jsonb;
+
 -- Row level security: a signed-in user can only see and change their own row.
 alter table public.user_data enable row level security;
 
